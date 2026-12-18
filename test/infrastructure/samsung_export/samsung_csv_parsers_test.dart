@@ -15,6 +15,7 @@ import 'package:health_samsung_scan/domain/ports/report_serializer.dart';
 import 'package:health_samsung_scan/domain/ports/samsung_csv_metric_parser.dart';
 import 'package:health_samsung_scan/domain/ports/samsung_export_archive_reader.dart';
 import 'package:health_samsung_scan/infrastructure/samsung_export/in_memory_imported_record_store.dart';
+import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/body_metrics_csv_parser.dart';
 import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/exercise_csv_parser.dart';
 import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/heart_rate_binning_json_parser.dart';
 import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/heart_rate_csv_parser.dart';
@@ -22,7 +23,9 @@ import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/pedome
 import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/samsung_stream_matcher.dart';
 import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/sleep_csv_parser.dart';
 import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/spo2_csv_parser.dart';
+import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/stress_binning_json_parser.dart';
 import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/stress_csv_parser.dart';
+import 'package:health_samsung_scan/infrastructure/samsung_export/samsung_export_data_source.dart';
 import 'package:health_samsung_scan/infrastructure/samsung_export/samsung_export_file_reader.dart';
 import 'package:health_samsung_scan/infrastructure/serializers/json_report_serializer.dart';
 
@@ -306,6 +309,210 @@ void main() {
       expect(result.parsedFiles, <String>[jsonPath]);
       expect(result.bundle.records, hasLength(2));
       expect(result.bundle.summary.heartRateSampleCount, 2);
+    });
+
+    test('BodyMetricsCsvParser parses weight, height, body_composition, and user_profile rows', () {
+      final fixedNow = DateTime.utc(2026, 12, 18, 12, 0);
+      final parser = BodyMetricsCsvParser(fallbackClock: () => fixedNow);
+      expect(parser.canParse('com.samsung.health.weight.20261218.csv'), isTrue);
+      expect(parser.canParse('com.samsung.health.height.20261218.csv'), isTrue);
+      expect(
+        parser.canParse('com.samsung.health.user_profile.20261218.csv'),
+        isTrue,
+      );
+      expect(
+        parser.canParse('com.samsung.health.body_composition.20261218.csv'),
+        isTrue,
+      );
+
+      const weightCsv =
+          'com.samsung.health.weight,1,3\n'
+          'datauuid,start_time,weight,height,body_fat,\n'
+          'w-1,2026-12-10 08:00:00.000,76.4,178,18.2,\n';
+      final weightRecords = parser.parse(
+        tableReader.readRows(weightCsv),
+        fileName: 'com.samsung.health.weight.20261218.csv',
+      );
+      expect(weightRecords, hasLength(3));
+      expect(
+        weightRecords
+            .firstWhere((r) => r.metricType == HealthMetricType.weight)
+            .value,
+        76.4,
+      );
+      expect(
+        weightRecords
+            .firstWhere((r) => r.metricType == HealthMetricType.height)
+            .value,
+        closeTo(1.78, 0.001),
+      );
+      expect(
+        weightRecords
+            .firstWhere((r) => r.metricType == HealthMetricType.bodyFat)
+            .value,
+        18.2,
+      );
+
+      const profileCsv =
+          'com.samsung.health.user_profile,1,3\n'
+          'key,float_value,text_value,\n'
+          'height,180,,\n'
+          'weight,,74.8,\n'
+          'nickname,,Joao,\n';
+      final profileRecords = parser.parse(
+        tableReader.readRows(profileCsv),
+        fileName: 'com.samsung.health.user_profile.20261218.csv',
+      );
+      expect(profileRecords, hasLength(2));
+      expect(
+        profileRecords
+            .firstWhere((r) => r.metricType == HealthMetricType.height)
+            .value,
+        closeTo(1.80, 0.001),
+      );
+      expect(
+        profileRecords
+            .firstWhere((r) => r.metricType == HealthMetricType.weight)
+            .value,
+        74.8,
+      );
+    });
+
+    test('StressCsvParser handles extra stream names, min/max fallback, and invalid scores', () {
+      const parser = StressCsvParser();
+      expect(
+        parser.canParse('com.samsung.shealth.stress.histogram.20261218.csv'),
+        isTrue,
+      );
+      expect(parser.canParse('com.samsung.health.stress.20261218.csv'), isTrue);
+
+      const csv =
+          'com.samsung.shealth.stress,1,3\n'
+          'datauuid,start_time,end_time,score,min,max,\n'
+          'st-1,2026-12-18 10:00:00.000,2026-12-18 10:05:00.000,0,20,60,\n'
+          'st-2,2026-12-18 11:00:00.000,2026-12-18 11:05:00.000,,40,,\n'
+          'st-bad,2026-12-18 12:00:00.000,2026-12-18 12:05:00.000,150,,,\n';
+      final records = parser.parse(
+        tableReader.readRows(csv),
+        fileName: 'com.samsung.health.stress.20261218.csv',
+      );
+      expect(records, hasLength(2));
+      expect(records[0].value, 40);
+      expect(records[0].metadata['estimated_from_min_max'], isTrue);
+      expect(records[1].value, 40);
+    });
+
+    test('StressBinningJsonParser and ImportSamsungExportUseCase parse stress binning JSON', () async {
+      const parser = StressBinningJsonParser();
+      const jsonPath =
+          'jsons/com.samsung.shealth.stress/a/st-1.binning_data.json';
+      final raw = jsonEncode(<Map<String, Object?>>[
+        <String, Object?>{
+          'start_time': 1766052000000,
+          'end_time': 1766052060000,
+          'score': 55,
+          'min': 40,
+          'max': 70,
+        },
+        <String, Object?>{
+          'start_time': 1766052120000,
+          'end_time': 1766052180000,
+          'score': 0,
+          'min': 24,
+          'max': 46,
+        },
+        <String, Object?>{
+          'start_time': 1766052240000,
+          'end_time': 1766052300000,
+          'heart_rate': 72,
+        },
+      ]);
+
+      expect(parser.canParse(jsonPath), isTrue);
+      expect(
+        parser.canParse(
+          'jsons/custom/hr.json',
+          content: jsonEncode(<Map<String, Object?>>[
+            <String, Object?>{'heart_rate': 72, 'score': 50},
+          ]),
+        ),
+        isFalse,
+      );
+
+      final parsed = parser.parse(raw, fileName: jsonPath);
+      expect(parsed, hasLength(2));
+      expect(parsed[0].value, 55);
+      expect(parsed[0].metadata['stress_kind'], 'continuous_bin');
+      expect(parsed[1].value, 35);
+      expect(parsed[1].metadata['estimated_from_min_max'], isTrue);
+
+      final archive = Archive()..addFile(ArchiveFile.string(jsonPath, raw));
+      final zipBytes = Uint8List.fromList(ZipEncoder().encodeBytes(archive));
+      final store = InMemoryImportedRecordStore();
+      final useCase = ImportSamsungExportUseCase(
+        archiveReader: const SamsungExportFileReader(),
+        tableReader: tableReader,
+        parsers: const <SamsungCsvMetricParser>[StressCsvParser()],
+        deduplicator: const HealthRecordDeduplicator(),
+        bundleBuilder: ReportBundleBuilder(
+          serializers: const <ReportSerializer>[JsonReportSerializer()],
+          summaryCalculator: const HealthSummaryCalculator(),
+        ),
+        importedRecordStore: store,
+      );
+
+      final result = await useCase.execute(<ExportInputFile>[
+        ExportInputFile(name: 'samsung_stress.zip', bytes: zipBytes),
+      ]);
+      expect(result.parsedFiles, <String>[jsonPath]);
+      expect(result.bundle.summary.stressSampleCount, 2);
+      expect(result.bundle.summary.averageStressScore, closeTo(45, 0.01));
+    });
+
+    test('SamsungExportDataSource includes latest profile metrics outside lookback window', () async {
+      final now = DateTime.utc(2026, 12, 18, 12, 0);
+      final store = InMemoryImportedRecordStore()
+        ..replaceAll(<HealthRecord>[
+          HealthRecord(
+            id: 'old-w',
+            metricType: HealthMetricType.weight,
+            value: 79,
+            unit: 'kg',
+            startTime: now.subtract(const Duration(days: 120)),
+            endTime: now.subtract(const Duration(days: 120)),
+            source: HealthDataSourceType.samsungExport,
+          ),
+          HealthRecord(
+            id: 'latest-w',
+            metricType: HealthMetricType.weight,
+            value: 74.5,
+            unit: 'kg',
+            startTime: now.subtract(const Duration(days: 45)),
+            endTime: now.subtract(const Duration(days: 45)),
+            source: HealthDataSourceType.samsungExport,
+          ),
+          HealthRecord(
+            id: 'old-stress',
+            metricType: HealthMetricType.stress,
+            value: 50,
+            unit: 'score',
+            startTime: now.subtract(const Duration(days: 45)),
+            endTime: now.subtract(const Duration(days: 45)),
+            source: HealthDataSourceType.samsungExport,
+          ),
+        ]);
+
+      final source = SamsungExportDataSource(store: store);
+      final results = await source.readRecords(
+        startTime: now.subtract(const Duration(days: 7)),
+        endTime: now,
+        metrics: const <HealthMetricType>{
+          HealthMetricType.weight,
+          HealthMetricType.stress,
+        },
+      );
+      expect(results, hasLength(1));
+      expect(results.first.id, 'latest-w');
     });
   });
 }

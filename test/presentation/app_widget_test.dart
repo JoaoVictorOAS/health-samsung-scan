@@ -75,9 +75,15 @@ class _FakePermissionGateway implements HealthPermissionGateway {
 }
 
 class _FakeHealthConnectSource implements HealthDataSource {
-  _FakeHealthConnectSource({this.hasHeartRatePermission});
+  _FakeHealthConnectSource({
+    this.hasHeartRatePermission,
+    this.hasWeightPermission,
+    this.hasHeightPermission,
+  });
 
   final bool Function()? hasHeartRatePermission;
+  final bool Function()? hasWeightPermission;
+  final bool Function()? hasHeightPermission;
 
   @override
   HealthDataSourceType get sourceType => HealthDataSourceType.healthConnect;
@@ -90,6 +96,8 @@ class _FakeHealthConnectSource implements HealthDataSource {
   }) async {
     final now = DateTime.now().toUtc();
     final includeHr = hasHeartRatePermission?.call() ?? true;
+    final includeWeight = hasWeightPermission?.call() ?? true;
+    final includeHeight = hasHeightPermission?.call() ?? true;
     return <HealthRecord>[
       HealthRecord(
         id: 'hc_steps_1',
@@ -100,6 +108,26 @@ class _FakeHealthConnectSource implements HealthDataSource {
         endTime: now.subtract(const Duration(hours: 1)),
         source: HealthDataSourceType.healthConnect,
       ),
+      if (includeWeight)
+        HealthRecord(
+          id: 'hc_weight_1',
+          metricType: HealthMetricType.weight,
+          value: 75.0,
+          unit: 'kg',
+          startTime: now.subtract(const Duration(days: 1)),
+          endTime: now.subtract(const Duration(days: 1)),
+          source: HealthDataSourceType.healthConnect,
+        ),
+      if (includeHeight)
+        HealthRecord(
+          id: 'hc_height_1',
+          metricType: HealthMetricType.height,
+          value: 1.75,
+          unit: 'm',
+          startTime: now.subtract(const Duration(days: 30)),
+          endTime: now.subtract(const Duration(days: 30)),
+          source: HealthDataSourceType.healthConnect,
+        ),
       if (includeHr) ...<HealthRecord>[
         HealthRecord(
           id: 'hc_hr_1',
@@ -266,6 +294,10 @@ AppDependencies _buildTestDependencies(
       _FakeHealthConnectSource(
         hasHeartRatePermission: () =>
             resolvedGateway.grantedMetrics.contains(HealthMetricType.heartRate),
+        hasWeightPermission: () =>
+            resolvedGateway.grantedMetrics.contains(HealthMetricType.weight),
+        hasHeightPermission: () =>
+            resolvedGateway.grantedMetrics.contains(HealthMetricType.height),
       ),
       SamsungExportDataSource(store: importedStore),
     ],
@@ -665,6 +697,68 @@ void main() {
         find.text('Permissão para criar e salvar arquivos no Drive concedida'),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'Missing body metrics prompt HC authorization, display Peso/Altura/IMC, and show Stress card',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(780, 1688);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.reset);
+
+      final scheduler = _FakeScheduler();
+      final permissionGateway = _FakePermissionGateway(
+        initialGranted: const <HealthMetricType>{
+          HealthMetricType.steps,
+          HealthMetricType.heartRate,
+        },
+      );
+      final dependencies = _buildTestDependencies(
+        scheduler,
+        permissionGateway: permissionGateway,
+      );
+
+      await tester.pumpWidget(
+        HealthSamsungScanApp(
+          dependencies: dependencies,
+          themeMode: ThemeMode.light,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final dashboardScrollable = find.descendant(
+        of: find.byType(DashboardPage),
+        matching: find.byType(Scrollable),
+      );
+      final authPrompt = find.text('Toque p/ autorizar HC');
+      await tester.scrollUntilVisible(
+        authPrompt.first,
+        200,
+        scrollable: dashboardScrollable,
+      );
+      expect(authPrompt, findsNWidgets(2));
+
+      await tester.ensureVisible(authPrompt.first);
+      await tester.pumpAndSettle();
+      await tester.tap(authPrompt.first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('75.0 kg'), findsOneWidget);
+      expect(find.text('1.75 m'), findsOneWidget);
+      expect(find.text('IMC 24.5'), findsNWidgets(2));
+
+      final stressInfo = find.textContaining(
+        'não envia Estresse para o Health Connect',
+      );
+      await tester.scrollUntilVisible(
+        stressInfo,
+        200,
+        scrollable: dashboardScrollable,
+      );
+      await tester.ensureVisible(stressInfo);
+      await tester.pumpAndSettle();
+      expect(stressInfo, findsOneWidget);
     },
   );
 }

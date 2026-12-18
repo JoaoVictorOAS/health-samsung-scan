@@ -6,6 +6,7 @@ import 'package:health_samsung_scan/application/services/health_summary_calculat
 import 'package:health_samsung_scan/domain/entities/health_metric_type.dart';
 import 'package:health_samsung_scan/domain/entities/health_record.dart';
 import 'package:health_samsung_scan/domain/entities/health_report_bundle.dart';
+import 'package:health_samsung_scan/domain/entities/sync_configuration.dart';
 import 'package:health_samsung_scan/infrastructure/serializers/csv_report_serializer.dart';
 import 'package:health_samsung_scan/infrastructure/serializers/json_report_serializer.dart';
 import 'package:health_samsung_scan/presentation/widgets/heart_rate_sparkline.dart';
@@ -117,12 +118,39 @@ void main() {
         source: HealthDataSourceType.samsungExport,
       ),
       HealthRecord(
+        id: '6b',
+        metricType: HealthMetricType.stress,
+        value: 62,
+        unit: 'score',
+        startTime: t2,
+        endTime: t2,
+        source: HealthDataSourceType.samsungExport,
+      ),
+      HealthRecord(
+        id: '6-invalid',
+        metricType: HealthMetricType.stress,
+        value: 150,
+        unit: 'score',
+        startTime: t2.add(const Duration(minutes: 5)),
+        endTime: t2.add(const Duration(minutes: 5)),
+        source: HealthDataSourceType.samsungExport,
+      ),
+      HealthRecord(
         id: '7',
         metricType: HealthMetricType.weight,
         value: 74.5,
         unit: 'kg',
         startTime: t2,
         endTime: t2,
+        source: HealthDataSourceType.healthConnect,
+      ),
+      HealthRecord(
+        id: '8',
+        metricType: HealthMetricType.height,
+        value: 1.78,
+        unit: 'm',
+        startTime: t1,
+        endTime: t1,
         source: HealthDataSourceType.healthConnect,
       ),
     ];
@@ -137,9 +165,53 @@ void main() {
     expect(summary.heartRateSampleCount, 2);
     expect(summary.totalSleepMinutes, 420);
     expect(summary.averageOxygenSaturation, 97);
-    expect(summary.averageStressScore, 35);
+    expect(summary.averageStressScore, closeTo(48.5, 0.01));
+    expect(summary.latestStressScore, 62);
+    expect(summary.minStressScore, 35);
+    expect(summary.maxStressScore, 62);
+    expect(summary.stressSampleCount, 2);
     expect(summary.latestWeightKg, 74.5);
-    expect(summary.totalRecords, 7);
+    expect(summary.latestWeightAt, t2);
+    expect(summary.latestHeightMeters, 1.78);
+    expect(summary.latestHeightAt, t1);
+    expect(summary.bmi, closeTo(74.5 / (1.78 * 1.78), 0.01));
+    expect(summary.totalRecords, 10);
+
+    final summaryJson = summary.toJson();
+    expect(summaryJson['latest_height_m'], 1.78);
+    expect(summaryJson['latest_stress_score'], 62);
+    expect(summaryJson['stress_sample_count'], 2);
+    expect(summaryJson['bmi'], isNotNull);
+  });
+
+  test('SyncConfiguration migrates v1 config to v2 by enabling height', () {
+    final legacyJson = <String, Object?>{
+      'auto_sync_enabled': false,
+      'interval_hours': 12,
+      'lookback_days': 7,
+      'drive_folder_name': 'Samsung Health Scans',
+      'export_json': true,
+      'export_csv': false,
+      'wifi_only': true,
+      'enabled_metrics': <String>['steps', 'heart_rate', 'weight'],
+    };
+
+    final migrated = SyncConfiguration.fromJson(legacyJson);
+    expect(migrated.enabledMetrics, contains(HealthMetricType.height));
+    expect(migrated.enabledMetrics, contains(HealthMetricType.weight));
+    expect(
+      migrated.toJson()['schema_version'],
+      SyncConfiguration.currentSchemaVersion,
+    );
+
+    final v2WithoutHeight = SyncConfiguration.fromJson(<String, Object?>{
+      ...legacyJson,
+      'schema_version': SyncConfiguration.currentSchemaVersion,
+    });
+    expect(
+      v2WithoutHeight.enabledMetrics,
+      isNot(contains(HealthMetricType.height)),
+    );
   });
 
   test('HealthSummaryCalculator separates resting HR and discards zero/negative bpm', () {
