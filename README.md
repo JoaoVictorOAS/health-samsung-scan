@@ -1,6 +1,31 @@
 # Health Samsung Scan
 
+[![Latest Release](https://img.shields.io/github/v/release/JoaoVictorOAS/health-samsung-scan?style=flat-square&color=09090B)](https://github.com/JoaoVictorOAS/health-samsung-scan/releases/latest)
+[![APK Release](https://img.shields.io/github/actions/workflow/status/JoaoVictorOAS/health-samsung-scan/release-apk.yml?style=flat-square&label=APK%20Release)](https://github.com/JoaoVictorOAS/health-samsung-scan/actions/workflows/release-apk.yml)
+![Flutter](https://img.shields.io/badge/Flutter-3.50%2B-02569B?style=flat-square&logo=flutter&logoColor=white)
+![Android](https://img.shields.io/badge/Android-API%2026%2B-3DDC84?style=flat-square&logo=android&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/License-MIT-09090B?style=flat-square)](LICENSE)
+
 Aplicativo Flutter focado em Android para leitura de dados coletados pela pulseira/relógio no **Samsung Health**, consolidação de métricas e automação de envio de relatórios (JSON e CSV) para o **Google Drive**.
+
+---
+
+## Download
+
+Baixe o APK assinado mais recente em [**Releases**](https://github.com/JoaoVictorOAS/health-samsung-scan/releases/latest):
+
+- **`arm64.apk`** *(recomendado)*: celulares Android 64-bit modernos (linha Samsung Galaxy recente).
+- **`armeabi-v7a.apk`**: aparelhos Android 32-bit mais antigos.
+- **`universal.apk`**: compatível com todas as arquiteturas.
+
+## Principais recursos
+
+- **Atividade:** anel de progresso de passos, distância, calorias e treinos da janela selecionada.
+- **Frequência cardíaca:** última leitura, média, mínima/máxima, repouso, gráfico sparkline com preservação de picos e monitoramento **Ao vivo** em primeiro plano.
+- **Sono, SpO2, Peso, Altura e IMC:** leitura via **Health Connect** com busca histórica de fallback (peso, altura e gordura corporal) e cálculo automático de **IMC**.
+- **Importação Samsung Health (ZIP/CSV/JSON):** lê arquivos de *"Baixar dados pessoais"*, incluindo **Estresse**, `weight`, `height`, `user_profile`, `body_composition` e arquivos contínuos `*.binning_data.json`.
+- **Automação no Google Drive (zero `.env`):** conexão direta com conta Google (`drive.file`), geração de **JSON normalizado** e **CSV consolidado** (protegido contra *formula injection*) e envio periódico via **WorkManager**.
+- **Visual Void:** temas claro e escuro, ícone adaptativo e monocromático (Android 13+ / One UI) alinhado à identidade visual da Void.
 
 ---
 
