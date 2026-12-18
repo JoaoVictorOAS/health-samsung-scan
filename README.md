@@ -12,11 +12,12 @@ Aplicativo Flutter focado em Android para leitura de dados coletados pela pulsei
    - Não existe API pública em nuvem da Samsung e apps de terceiros não acessam esse banco diretamente sem root.
 2. **Sincronização automática oficial via Android Health Connect:**
    - Caminho de ativação: `Samsung Health → Configurações → Health Connect`.
-   - Sincroniza automaticamente passos, frequência cardíaca, sessões de sono, exercícios, SpO2, pressão arterial, peso, gordura corporal, calorias e distância, permitindo leitura periódica em segundo plano.
+   - Sincroniza automaticamente passos, frequência cardíaca (e repouso), sessões de sono, exercícios, SpO2, pressão arterial, peso, **altura**, gordura corporal, calorias e distância, permitindo leitura periódica em segundo plano.
+   - Para **peso**, **altura** e **gordura corporal**, o app busca automaticamente o último registro histórico (até 10 anos com permissão de histórico, ou 30 dias em fallback) caso não exista medição dentro da janela atual, e calcula o **IMC**.
 3. **Exportação local completa ("Baixar dados pessoais"):**
    - Caminho no aparelho: `Samsung Health → Configurações → Baixar dados pessoais → Baixar`.
-   - O relatório é gerado sob demanda em `Downloads/Samsung Health/samsunghealth_<usuario>_<timestamp>/` contendo arquivos `.csv` (um por métrica, como `com.samsung.shealth.tracker.heart_rate.*.csv`, `com.samsung.shealth.sleep.*.csv`, `com.samsung.shealth.stress.*.csv`) e arquivos detalhados em `jsons/`.
-   - O app suporta importar o `.zip` ou os `.csv` dessa exportação para incluir métricas que o Health Connect ainda não sincroniza (como **Estresse**).
+   - O relatório é gerado sob demanda em `Downloads/Samsung Health/samsunghealth_<usuario>_<timestamp>/` contendo arquivos `.csv` (como `com.samsung.shealth.tracker.heart_rate.*.csv`, `com.samsung.shealth.sleep.*.csv`, `com.samsung.shealth.stress.*.csv`, `com.samsung.health.weight.*.csv`, `com.samsung.health.height.*.csv`, `com.samsung.health.user_profile.*.csv`, `com.samsung.health.body_composition.*.csv`) e arquivos detalhados `*.binning_data.json` em `jsons/`.
+   - O app suporta importar o `.zip`, `.csv` ou `.json` dessa exportação para incluir métricas que o Health Connect ainda não recebe do Samsung Health (como **Estresse**, inclusive leituras contínuas em `binning_data.json`).
 
 ---
 
@@ -24,26 +25,39 @@ Aplicativo Flutter focado em Android para leitura de dados coletados pela pulsei
 
 - `lib/domain/`: entidades imutáveis (`HealthRecord`, `HealthSummary`, `HealthReportBundle`, `SyncConfiguration`, `SyncRunResult`), exceções tipadas e portas segregadas (`HealthDataSource`, `HealthPermissionGateway`, `SamsungCsvMetricParser`, `ReportSerializer`, `CloudAuthenticator`, `CloudUploader`, `BackgroundSyncScheduler`, `SyncConfigStore`, `SyncHistoryStore`, `ImportedHealthRecordStore`).
 - `lib/application/`: casos de uso (`CollectHealthDataUseCase`, `ImportSamsungExportUseCase`, `SyncHealthToCloudUseCase`, `ConfigureAutoSyncUseCase`) e serviços puros (`SamsungCsvTableReader`, `HealthRecordDeduplicator`, `HealthSummaryCalculator`, `ReportBundleBuilder`).
-- `lib/infrastructure/`: adaptadores concretos para **Health Connect** (`health`), leitura/parse de exportações **Samsung Health** (`archive` + parsers extensíveis por fluxo), serializadores **JSON** e **CSV** (RFC 4180 com proteção contra formula injection), **Google Sign-In / Google Drive API v3** (`google_sign_in`, `googleapis`), **SharedPreferences** e **WorkManager** (`workmanager`).
+- `lib/infrastructure/`: adaptadores concretos para **Health Connect** (`health`), leitura/parse de exportações **Samsung Health** (`archive` + parsers extensíveis por fluxo + `binning_data.json` de FC e estresse), serializadores **JSON** e **CSV** (RFC 4180 com proteção contra formula injection), **Google Sign-In / Google Drive API v3** (`google_sign_in`, `googleapis`), **SharedPreferences** e **WorkManager** (`workmanager`).
 - `lib/presentation/` & `lib/di/`: `DashboardController`, páginas Material 3 (`Resumo`, `Exportação`, `Automação`, `Histórico`) e composição em `AppDependencies`.
 
 ---
 
 ## Integração com Google Drive (sem `.env` e sem chaves no Git)
 
-Nenhuma chave OAuth, token, `.env` ou `google-services.json` é armazenado no repositório ou configurado via `--dart-define`.
+Nenhuma chave OAuth, token, `.env`, `google-services.json` ou keystore é armazenado no repositório ou configurado via `--dart-define`.
 
 1. A conexão com a conta Google e a concessão de permissão para criar e salvar arquivos (`drive.file`) acontecem diretamente no app em **Automação → Conectar com Google** (via API nativa `AuthorizationClient` do Google Play Services, sem `serverClientId` e sem `.env`).
 2. A pasta destino no Google Drive é configurável na própria tela **Automação** (padrão `Samsung Health Scans`).
-3. Para builds próprios no Android, habilite a **Google Drive API** no Google Cloud Console e cadastre um **OAuth Client ID (Android)** informando o package `com.joaovictoroas.health_samsung_scan` e o SHA-1 da chave de assinatura — nenhuma credencial entra em `.env` ou no código-fonte.
+3. **Como resolver `UNREGISTERED_ON_API_CONSOLE` no Android:**
+   - No Google Cloud Console, ative a **Google Drive API**.
+   - Configure a **Tela de consentimento OAuth** e adicione seu e-mail em **Test users** enquanto o app estiver em modo de teste.
+   - Em **Credenciais → Criar credenciais → ID do cliente OAuth → Android**, cadastre o package `com.joaovictoroas.health_samsung_scan` e o **SHA-1 fixo** exibido nas notas da release oficial.
+
+---
+
+## Assinatura fixa de releases Android
+
+O workflow `.github/workflows/release-apk.yml` assina todas as builds de release com uma chave fixa armazenada exclusivamente em segredos criptografados do GitHub Actions (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` e `ANDROID_KEY_PASSWORD`), evitando o erro *"App não instalado"* ao atualizar entre versões e mantendo o mesmo SHA-1 para o Google Drive OAuth.
+
+- Em builds locais, `android/app/build.gradle.kts` aceita opcionalmente `android/key.properties` (ignorado pelo Git) ou variáveis de ambiente equivalentes, usando assinatura `debug` apenas como fallback de desenvolvimento.
+- Caso esteja migrando das releases antigas (`v1.0.0` ou `v1.1.0`), desinstale o app antigo **uma única vez** antes de instalar a `v1.2.0`. A partir da `v1.2.0`, mantenha a mesma variante (ex.: `arm64.apk`) para atualizar diretamente por cima.
 
 ---
 
 ## Como habilitar a leitura no Android
 
-1. No app **Samsung Health**, abra **Configurações → Health Connect** e habilite as permissões de escrita/sincronização para passos, frequência cardíaca, sono, exercícios, SpO2, peso e calorias.
-2. No **Health Samsung Scan**, toque em **Autorizar Health Connect** na aba **Resumo** e aprove também a leitura de histórico e em segundo plano.
-3. Na aba **Automação**, toque em **Conectar com Google**, conceda a permissão para salvar arquivos no Drive (`drive.file`), defina a pasta destino, formatos (`JSON` e/ou `CSV`) e ative o agendamento periódico.
+1. No app **Samsung Health**, abra **Configurações → Health Connect** e habilite as permissões de escrita/sincronização para passos, frequência cardíaca, sono, exercícios, SpO2, peso, altura e calorias.
+2. No **Health Samsung Scan**, toque em **Autorizar Health Connect** na aba **Resumo** (ou diretamente nos cards de **Peso** / **Altura** caso faltem permissões) e aprove também a leitura de histórico e em segundo plano.
+3. Para incluir **Estresse**, exporte seus dados em **Samsung Health → Configurações → Baixar dados pessoais** e importe o `.zip` ou CSVs/JSONs na aba **Exportação**.
+4. Na aba **Automação**, toque em **Conectar com Google**, conceda a permissão para salvar arquivos no Drive (`drive.file`), defina a pasta destino, formatos (`JSON` e/ou `CSV`) e ative o agendamento periódico.
 
 ---
 
