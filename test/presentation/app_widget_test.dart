@@ -1,0 +1,392 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:health_samsung_scan/app.dart';
+import 'package:health_samsung_scan/application/services/health_record_deduplicator.dart';
+import 'package:health_samsung_scan/application/services/health_summary_calculator.dart';
+import 'package:health_samsung_scan/application/services/report_bundle_builder.dart';
+import 'package:health_samsung_scan/application/services/samsung_csv_table_reader.dart';
+import 'package:health_samsung_scan/application/use_cases/collect_health_data_use_case.dart';
+import 'package:health_samsung_scan/application/use_cases/configure_auto_sync_use_case.dart';
+import 'package:health_samsung_scan/application/use_cases/import_samsung_export_use_case.dart';
+import 'package:health_samsung_scan/application/use_cases/sync_health_to_cloud_use_case.dart';
+import 'package:health_samsung_scan/di/app_dependencies.dart';
+import 'package:health_samsung_scan/domain/entities/cloud_account.dart';
+import 'package:health_samsung_scan/domain/entities/health_metric_type.dart';
+import 'package:health_samsung_scan/domain/entities/health_record.dart';
+import 'package:health_samsung_scan/domain/entities/sync_configuration.dart';
+import 'package:health_samsung_scan/domain/entities/sync_run_result.dart';
+import 'package:health_samsung_scan/domain/ports/background_sync_scheduler.dart';
+import 'package:health_samsung_scan/domain/ports/cloud_authenticator.dart';
+import 'package:health_samsung_scan/domain/ports/cloud_uploader.dart';
+import 'package:health_samsung_scan/domain/ports/health_data_source.dart';
+import 'package:health_samsung_scan/domain/ports/health_permission_gateway.dart';
+import 'package:health_samsung_scan/domain/ports/report_serializer.dart';
+import 'package:health_samsung_scan/domain/ports/samsung_csv_metric_parser.dart';
+import 'package:health_samsung_scan/domain/ports/samsung_export_archive_reader.dart';
+import 'package:health_samsung_scan/domain/ports/sync_config_store.dart';
+import 'package:health_samsung_scan/domain/ports/sync_history_store.dart';
+import 'package:health_samsung_scan/infrastructure/samsung_export/in_memory_imported_record_store.dart';
+import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/stress_csv_parser.dart';
+import 'package:health_samsung_scan/infrastructure/samsung_export/samsung_export_data_source.dart';
+import 'package:health_samsung_scan/infrastructure/samsung_export/samsung_export_file_reader.dart';
+import 'package:health_samsung_scan/infrastructure/serializers/csv_report_serializer.dart';
+import 'package:health_samsung_scan/infrastructure/serializers/json_report_serializer.dart';
+import 'package:health_samsung_scan/presentation/pages/automation_page.dart';
+import 'package:health_samsung_scan/presentation/pages/dashboard_page.dart';
+import 'package:health_samsung_scan/presentation/pages/import_export_page.dart';
+import 'package:health_samsung_scan/presentation/widgets/activity_progress_ring.dart';
+import 'package:health_samsung_scan/presentation/widgets/heart_rate_sparkline.dart';
+import 'package:material_ui/material_ui.dart';
+
+class _FakePermissionGateway implements HealthPermissionGateway {
+  @override
+  Future<HealthConnectAvailability> checkAvailability() async =>
+      HealthConnectAvailability.available;
+
+  @override
+  Future<bool> hasReadPermissions(Set<HealthMetricType> metrics) async => true;
+
+  @override
+  Future<void> openInstallHealthConnect() async {}
+
+  @override
+  Future<bool> requestBackgroundAndHistoryPermissions() async => true;
+
+  @override
+  Future<bool> requestReadPermissions(Set<HealthMetricType> metrics) async =>
+      true;
+}
+
+class _FakeHealthConnectSource implements HealthDataSource {
+  @override
+  HealthDataSourceType get sourceType => HealthDataSourceType.healthConnect;
+
+  @override
+  Future<List<HealthRecord>> readRecords({
+    required DateTime startTime,
+    required DateTime endTime,
+    required Set<HealthMetricType> metrics,
+  }) async {
+    final now = DateTime.now().toUtc();
+    return <HealthRecord>[
+      HealthRecord(
+        id: 'hc_steps_1',
+        metricType: HealthMetricType.steps,
+        value: 7250,
+        unit: 'count',
+        startTime: now.subtract(const Duration(hours: 2)),
+        endTime: now.subtract(const Duration(hours: 1)),
+        source: HealthDataSourceType.healthConnect,
+      ),
+      HealthRecord(
+        id: 'hc_hr_1',
+        metricType: HealthMetricType.heartRate,
+        value: 68,
+        unit: 'bpm',
+        startTime: now.subtract(const Duration(minutes: 45)),
+        endTime: now.subtract(const Duration(minutes: 45)),
+        source: HealthDataSourceType.healthConnect,
+      ),
+      HealthRecord(
+        id: 'hc_hr_2',
+        metricType: HealthMetricType.heartRate,
+        value: 76,
+        unit: 'bpm',
+        startTime: now.subtract(const Duration(minutes: 15)),
+        endTime: now.subtract(const Duration(minutes: 15)),
+        source: HealthDataSourceType.healthConnect,
+      ),
+    ];
+  }
+}
+
+class _FakeConfigStore implements SyncConfigStore {
+  SyncConfiguration _config = SyncConfiguration.defaults();
+
+  @override
+  Future<SyncConfiguration> load() async => _config;
+
+  @override
+  Future<void> save(SyncConfiguration config) async {
+    _config = config;
+  }
+}
+
+class _FakeHistoryStore implements SyncHistoryStore {
+  final List<SyncRunResult> _items = <SyncRunResult>[];
+
+  @override
+  Future<void> append(SyncRunResult result) async => _items.insert(0, result);
+
+  @override
+  Future<void> clear() async => _items.clear();
+
+  @override
+  Future<List<SyncRunResult>> loadHistory() async =>
+      List<SyncRunResult>.unmodifiable(_items);
+}
+
+class _FakeCloudAuthenticator implements CloudAuthenticator {
+  @override
+  Future<String> getAccessToken({required bool interactive}) async =>
+      'mock-access-token';
+
+  @override
+  Future<CloudAccount?> getCurrentAccount() async =>
+      const CloudAccount(email: 'joao@example.com', displayName: 'Joao');
+
+  @override
+  Future<CloudAccount> signIn() async =>
+      const CloudAccount(email: 'joao@example.com', displayName: 'Joao');
+
+  @override
+  Future<CloudAccount?> signInSilently() async =>
+      const CloudAccount(email: 'joao@example.com', displayName: 'Joao');
+
+  @override
+  Future<void> signOut() async {}
+}
+
+class _FakeCloudUploader implements CloudUploader {
+  @override
+  Future<String> ensureFolder(
+    String folderName, {
+    required String accessToken,
+  }) async => 'folder-id';
+
+  @override
+  Future<UploadedCloudFile> uploadFile({
+    required String folderId,
+    required SerializedReport report,
+    required String accessToken,
+  }) async =>
+      UploadedCloudFile(fileId: 'drive-file-1', fileName: report.fileName);
+}
+
+class _FakeScheduler implements BackgroundSyncScheduler {
+  bool scheduled = false;
+
+  @override
+  Future<void> cancelPeriodicSync() async {
+    scheduled = false;
+  }
+
+  @override
+  Future<void> schedulePeriodicSync({
+    required Duration frequency,
+    required bool wifiOnly,
+  }) async {
+    scheduled = true;
+  }
+}
+
+AppDependencies _buildTestDependencies(_FakeScheduler scheduler) {
+  final importedStore = InMemoryImportedRecordStore();
+  final configStore = _FakeConfigStore();
+  final historyStore = _FakeHistoryStore();
+  final authenticator = _FakeCloudAuthenticator();
+  final uploader = _FakeCloudUploader();
+  final bundleBuilder = ReportBundleBuilder(
+    serializers: const <ReportSerializer>[
+      JsonReportSerializer(),
+      CsvReportSerializer(),
+    ],
+    summaryCalculator: const HealthSummaryCalculator(),
+  );
+
+  final collectUseCase = CollectHealthDataUseCase(
+    sources: <HealthDataSource>[
+      _FakeHealthConnectSource(),
+      SamsungExportDataSource(store: importedStore),
+    ],
+    deduplicator: const HealthRecordDeduplicator(),
+    bundleBuilder: bundleBuilder,
+  );
+
+  final importUseCase = ImportSamsungExportUseCase(
+    archiveReader: const SamsungExportFileReader(),
+    tableReader: const SamsungCsvTableReader(),
+    parsers: const <SamsungCsvMetricParser>[StressCsvParser()],
+    deduplicator: const HealthRecordDeduplicator(),
+    bundleBuilder: bundleBuilder,
+    importedRecordStore: importedStore,
+  );
+
+  final syncUseCase = SyncHealthToCloudUseCase(
+    configStore: configStore,
+    historyStore: historyStore,
+    collectUseCase: collectUseCase,
+    bundleBuilder: bundleBuilder,
+    authenticator: authenticator,
+    uploader: uploader,
+  );
+
+  final configureAutoSyncUseCase = ConfigureAutoSyncUseCase(
+    configStore: configStore,
+    scheduler: scheduler,
+  );
+
+  const sampleStressCsv =
+      'com.samsung.shealth.stress,1,3\n'
+      'start_time,end_time,score,\n'
+      '2026-12-18 10:00:00.000,2026-12-18 10:05:00.000,48,\n';
+
+  return AppDependencies(
+    permissionGateway: _FakePermissionGateway(),
+    configStore: configStore,
+    historyStore: historyStore,
+    importedRecordStore: importedStore,
+    authenticator: authenticator,
+    uploader: uploader,
+    scheduler: scheduler,
+    collectUseCase: collectUseCase,
+    importUseCase: importUseCase,
+    syncUseCase: syncUseCase,
+    configureAutoSyncUseCase: configureAutoSyncUseCase,
+    bundleBuilder: bundleBuilder,
+    pickExportFiles: () async => <ExportInputFile>[
+      ExportInputFile(
+        name: 'com.samsung.shealth.stress.20261218.csv',
+        bytes: Uint8List.fromList(utf8.encode(sampleStressCsv)),
+      ),
+    ],
+  );
+}
+
+void main() {
+  testWidgets(
+    'App renders One UI telemetry dashboard, payload preview, import, and automation',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(780, 1688);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.reset);
+
+      final scheduler = _FakeScheduler();
+      final dependencies = _buildTestDependencies(scheduler);
+
+      await tester.pumpWidget(
+        HealthSamsungScanApp(
+          dependencies: dependencies,
+          themeMode: ThemeMode.light,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Health Samsung Scan'), findsOneWidget);
+      expect(find.byType(ActivityProgressRing), findsOneWidget);
+      expect(find.byType(HeartRateSparkline), findsOneWidget);
+      expect(find.text('72 bpm'), findsOneWidget);
+      expect(find.text('7.250'), findsOneWidget);
+
+      final previewButton = find.text('Ver JSON/CSV');
+      await tester.scrollUntilVisible(
+        previewButton,
+        200,
+        scrollable: find.descendant(
+          of: find.byType(DashboardPage),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.tap(previewButton);
+      await tester.pumpAndSettle();
+      expect(find.text('Prévia do envio ao Drive'), findsOneWidget);
+      expect(find.textContaining('"schema_version": "1.0.0"'), findsOneWidget);
+
+      await tester.tap(find.text('CSV'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('id,metric,value,unit'), findsOneWidget);
+
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+
+      final syncButton = find.text('Sincronizar e Enviar ao Drive');
+      await tester.scrollUntilVisible(
+        syncButton,
+        -200,
+        scrollable: find.descendant(
+          of: find.byType(DashboardPage),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.tap(syncButton);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Histórico'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Execuções Recentes (1)'), findsOneWidget);
+
+      await tester.tap(find.text('Exportação'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Onde o Samsung Health guarda esses dados?'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('SecureHealthData.db'), findsOneWidget);
+
+      final importButton = find.text(
+        'Importar pasta/ZIP ou CSV do Samsung Health',
+      );
+      await tester.scrollUntilVisible(
+        importButton,
+        -200,
+        scrollable: find.descendant(
+          of: find.byType(ImportExportPage),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.tap(importButton);
+      await tester.pumpAndSettle();
+      final importedTitle = find.text('Resumo da Exportação Importada');
+      await tester.scrollUntilVisible(
+        importedTitle,
+        200,
+        scrollable: find.descendant(
+          of: find.byType(ImportExportPage),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(importedTitle, findsOneWidget);
+
+      await tester.tap(find.text('Automação'));
+      await tester.pumpAndSettle();
+      final autoSwitch = find.text('Ativar envio automático');
+      await tester.scrollUntilVisible(
+        autoSwitch,
+        200,
+        scrollable: find.descendant(
+          of: find.byType(AutomationPage),
+          matching: find.byWidgetPredicate(
+            (Widget widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          ),
+        ),
+      );
+      await tester.tap(autoSwitch);
+      await tester.pumpAndSettle();
+      expect(scheduler.scheduled, isTrue);
+    },
+  );
+
+  testWidgets('Dark theme renders cleanly on narrow phone width', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(780, 1688);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.reset);
+
+    final scheduler = _FakeScheduler();
+    final dependencies = _buildTestDependencies(scheduler);
+
+    await tester.pumpWidget(
+      HealthSamsungScanApp(
+        dependencies: dependencies,
+        themeMode: ThemeMode.dark,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('72 bpm'), findsOneWidget);
+    expect(find.byType(ActivityProgressRing), findsOneWidget);
+  });
+}
