@@ -35,6 +35,7 @@ import 'package:health_samsung_scan/infrastructure/samsung_export/samsung_export
 import 'package:health_samsung_scan/infrastructure/samsung_export/samsung_export_file_reader.dart';
 import 'package:health_samsung_scan/infrastructure/serializers/csv_report_serializer.dart';
 import 'package:health_samsung_scan/infrastructure/serializers/json_report_serializer.dart';
+import 'package:health_samsung_scan/infrastructure/storage/shared_prefs_cloud_account_store.dart';
 import 'package:health_samsung_scan/infrastructure/storage/shared_prefs_config_store.dart';
 import 'package:health_samsung_scan/infrastructure/storage/shared_prefs_history_store.dart';
 import 'package:health_samsung_scan/presentation/controllers/dashboard_controller.dart';
@@ -63,8 +64,11 @@ class AppDependencies {
     final permissionGateway = HealthConnectPermissionGateway(health: health);
     final configStore = SharedPrefsConfigStore();
     final historyStore = SharedPrefsHistoryStore();
+    final cloudAccountStore = SharedPrefsCloudAccountStore();
     final importedStore = InMemoryImportedRecordStore();
-    final authenticator = GoogleSignInAuthenticator();
+    final authenticator = GoogleSignInAuthenticator(
+      accountStore: cloudAccountStore,
+    );
     final uploader = GoogleDriveUploader();
     final scheduler = WorkmanagerSyncScheduler();
 

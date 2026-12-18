@@ -65,6 +65,17 @@ class GoogleDriveUploader implements CloudUploader {
       return createdId;
     } on AppException {
       rethrow;
+    } on drive.DetailedApiRequestError catch (error) {
+      if (error.status == 401 || error.status == 403) {
+        throw CloudAuthException(
+          'Permissão para salvar no Google Drive expirada ou revogada. Reconecte sua conta Google e autorize o acesso ao Drive.',
+          cause: error,
+        );
+      }
+      throw CloudUploadException(
+        'Falha ao localizar ou criar pasta "$trimmedName" no Google Drive.',
+        cause: error,
+      );
     } catch (error) {
       throw CloudUploadException(
         'Falha ao localizar ou criar pasta "$trimmedName" no Google Drive.',
@@ -114,6 +125,17 @@ class GoogleDriveUploader implements CloudUploader {
       );
     } on AppException {
       rethrow;
+    } on drive.DetailedApiRequestError catch (error) {
+      if (error.status == 401 || error.status == 403) {
+        throw CloudAuthException(
+          'Permissão para salvar no Google Drive expirada ou revogada. Reconecte sua conta Google e autorize o acesso ao Drive.',
+          cause: error,
+        );
+      }
+      throw CloudUploadException(
+        'Falha ao enviar ${report.fileName} para o Google Drive.',
+        cause: error,
+      );
     } catch (error) {
       throw CloudUploadException(
         'Falha ao enviar ${report.fileName} para o Google Drive.',
