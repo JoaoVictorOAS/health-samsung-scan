@@ -41,12 +41,25 @@ import 'package:health_samsung_scan/presentation/widgets/heart_rate_sparkline.da
 import 'package:material_ui/material_ui.dart';
 
 class _FakePermissionGateway implements HealthPermissionGateway {
+  _FakePermissionGateway({Set<HealthMetricType>? initialGranted})
+    : grantedMetrics = Set<HealthMetricType>.from(
+        initialGranted ?? HealthMetricType.values.toSet(),
+      );
+
+  final Set<HealthMetricType> grantedMetrics;
+
   @override
   Future<HealthConnectAvailability> checkAvailability() async =>
       HealthConnectAvailability.available;
 
   @override
-  Future<bool> hasReadPermissions(Set<HealthMetricType> metrics) async => true;
+  Future<Set<HealthMetricType>> getGrantedReadMetrics(
+    Set<HealthMetricType> metrics,
+  ) async => metrics.where(grantedMetrics.contains).toSet();
+
+  @override
+  Future<bool> hasReadPermissions(Set<HealthMetricType> metrics) async =>
+      (await getGrantedReadMetrics(metrics)).isNotEmpty;
 
   @override
   Future<void> openInstallHealthConnect() async {}
@@ -55,11 +68,17 @@ class _FakePermissionGateway implements HealthPermissionGateway {
   Future<bool> requestBackgroundAndHistoryPermissions() async => true;
 
   @override
-  Future<bool> requestReadPermissions(Set<HealthMetricType> metrics) async =>
-      true;
+  Future<bool> requestReadPermissions(Set<HealthMetricType> metrics) async {
+    grantedMetrics.addAll(metrics);
+    return true;
+  }
 }
 
 class _FakeHealthConnectSource implements HealthDataSource {
+  _FakeHealthConnectSource({this.hasHeartRatePermission});
+
+  final bool Function()? hasHeartRatePermission;
+
   @override
   HealthDataSourceType get sourceType => HealthDataSourceType.healthConnect;
 
@@ -70,6 +89,7 @@ class _FakeHealthConnectSource implements HealthDataSource {
     required Set<HealthMetricType> metrics,
   }) async {
     final now = DateTime.now().toUtc();
+    final includeHr = hasHeartRatePermission?.call() ?? true;
     return <HealthRecord>[
       HealthRecord(
         id: 'hc_steps_1',
@@ -80,24 +100,26 @@ class _FakeHealthConnectSource implements HealthDataSource {
         endTime: now.subtract(const Duration(hours: 1)),
         source: HealthDataSourceType.healthConnect,
       ),
-      HealthRecord(
-        id: 'hc_hr_1',
-        metricType: HealthMetricType.heartRate,
-        value: 68,
-        unit: 'bpm',
-        startTime: now.subtract(const Duration(minutes: 45)),
-        endTime: now.subtract(const Duration(minutes: 45)),
-        source: HealthDataSourceType.healthConnect,
-      ),
-      HealthRecord(
-        id: 'hc_hr_2',
-        metricType: HealthMetricType.heartRate,
-        value: 76,
-        unit: 'bpm',
-        startTime: now.subtract(const Duration(minutes: 15)),
-        endTime: now.subtract(const Duration(minutes: 15)),
-        source: HealthDataSourceType.healthConnect,
-      ),
+      if (includeHr) ...<HealthRecord>[
+        HealthRecord(
+          id: 'hc_hr_1',
+          metricType: HealthMetricType.heartRate,
+          value: 68,
+          unit: 'bpm',
+          startTime: now.subtract(const Duration(minutes: 45)),
+          endTime: now.subtract(const Duration(minutes: 45)),
+          source: HealthDataSourceType.healthConnect,
+        ),
+        HealthRecord(
+          id: 'hc_hr_2',
+          metricType: HealthMetricType.heartRate,
+          value: 76,
+          unit: 'bpm',
+          startTime: now.subtract(const Duration(minutes: 15)),
+          endTime: now.subtract(const Duration(minutes: 15)),
+          source: HealthDataSourceType.healthConnect,
+        ),
+      ],
     ];
   }
 }
@@ -223,10 +245,12 @@ class _FakeScheduler implements BackgroundSyncScheduler {
 AppDependencies _buildTestDependencies(
   _FakeScheduler scheduler, {
   CloudAuthenticator? cloudAuthenticator,
+  _FakePermissionGateway? permissionGateway,
 }) {
   final importedStore = InMemoryImportedRecordStore();
   final configStore = _FakeConfigStore();
   final historyStore = _FakeHistoryStore();
+  final resolvedGateway = permissionGateway ?? _FakePermissionGateway();
   final authenticator = cloudAuthenticator ?? _FakeCloudAuthenticator();
   final uploader = _FakeCloudUploader();
   final bundleBuilder = ReportBundleBuilder(
@@ -239,7 +263,10 @@ AppDependencies _buildTestDependencies(
 
   final collectUseCase = CollectHealthDataUseCase(
     sources: <HealthDataSource>[
-      _FakeHealthConnectSource(),
+      _FakeHealthConnectSource(
+        hasHeartRatePermission: () =>
+            resolvedGateway.grantedMetrics.contains(HealthMetricType.heartRate),
+      ),
       SamsungExportDataSource(store: importedStore),
     ],
     deduplicator: const HealthRecordDeduplicator(),
@@ -275,7 +302,7 @@ AppDependencies _buildTestDependencies(
       '2026-12-18 10:00:00.000,2026-12-18 10:05:00.000,48,\n';
 
   return AppDependencies(
-    permissionGateway: _FakePermissionGateway(),
+    permissionGateway: resolvedGateway,
     configStore: configStore,
     historyStore: historyStore,
     importedRecordStore: importedStore,
@@ -318,7 +345,9 @@ void main() {
       expect(find.text('Health Samsung Scan'), findsOneWidget);
       expect(find.byType(ActivityProgressRing), findsOneWidget);
       expect(find.byType(HeartRateSparkline), findsOneWidget);
-      expect(find.text('72 bpm'), findsOneWidget);
+      expect(find.text('76 bpm'), findsOneWidget);
+      expect(find.text('Média 72 bpm'), findsOneWidget);
+      expect(find.text('68–76 bpm'), findsOneWidget);
       expect(find.text('7.250'), findsOneWidget);
 
       final previewButton = find.text('Ver JSON/CSV');
@@ -429,9 +458,56 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('72 bpm'), findsOneWidget);
+    expect(find.text('76 bpm'), findsOneWidget);
     expect(find.byType(ActivityProgressRing), findsOneWidget);
   });
+
+  testWidgets(
+    'Missing heart rate permission shows CTA, grants access, and toggles live monitoring cleanly',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(780, 1688);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.reset);
+
+      final scheduler = _FakeScheduler();
+      final permissionGateway = _FakePermissionGateway(
+        initialGranted: const <HealthMetricType>{HealthMetricType.steps},
+      );
+      final dependencies = _buildTestDependencies(
+        scheduler,
+        permissionGateway: permissionGateway,
+      );
+
+      await tester.pumpWidget(
+        HealthSamsungScanApp(
+          dependencies: dependencies,
+          themeMode: ThemeMode.light,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final authorizeHrButton = find.text('Autorizar batimentos');
+      await tester.ensureVisible(authorizeHrButton);
+      await tester.pumpAndSettle();
+      expect(authorizeHrButton, findsOneWidget);
+
+      await tester.tap(authorizeHrButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text('76 bpm'), findsAtLeastNWidgets(1));
+      expect(find.text('Média 72 bpm'), findsOneWidget);
+      expect(find.text('68–76 bpm'), findsOneWidget);
+
+      final livePill = find.text('Ao vivo');
+      await tester.ensureVisible(livePill);
+      await tester.pumpAndSettle();
+      await tester.tap(livePill);
+      await tester.pumpAndSettle();
+
+      await tester.tap(livePill);
+      await tester.pumpAndSettle();
+    },
+  );
 
   testWidgets(
     'Connect with Google and disconnect flow shows Drive permission status',

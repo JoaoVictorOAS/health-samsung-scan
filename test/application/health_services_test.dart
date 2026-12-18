@@ -8,6 +8,7 @@ import 'package:health_samsung_scan/domain/entities/health_record.dart';
 import 'package:health_samsung_scan/domain/entities/health_report_bundle.dart';
 import 'package:health_samsung_scan/infrastructure/serializers/csv_report_serializer.dart';
 import 'package:health_samsung_scan/infrastructure/serializers/json_report_serializer.dart';
+import 'package:health_samsung_scan/presentation/widgets/heart_rate_sparkline.dart';
 
 void main() {
   final t1 = DateTime.utc(2026, 12, 18, 10);
@@ -131,11 +132,84 @@ void main() {
     expect(summary.averageHeartRate, 80);
     expect(summary.minHeartRate, 60);
     expect(summary.maxHeartRate, 100);
+    expect(summary.latestHeartRate, 100);
+    expect(summary.latestHeartRateAt, t2);
+    expect(summary.heartRateSampleCount, 2);
     expect(summary.totalSleepMinutes, 420);
     expect(summary.averageOxygenSaturation, 97);
     expect(summary.averageStressScore, 35);
     expect(summary.latestWeightKg, 74.5);
     expect(summary.totalRecords, 7);
+  });
+
+  test('HealthSummaryCalculator separates resting HR and discards zero/negative bpm', () {
+    const calculator = HealthSummaryCalculator();
+    final records = <HealthRecord>[
+      HealthRecord(
+        id: 'hr-0',
+        metricType: HealthMetricType.heartRate,
+        value: 0,
+        unit: 'bpm',
+        startTime: t2.add(const Duration(minutes: 5)),
+        endTime: t2.add(const Duration(minutes: 5)),
+        source: HealthDataSourceType.healthConnect,
+      ),
+      HealthRecord(
+        id: 'hr-rest',
+        metricType: HealthMetricType.heartRate,
+        value: 56,
+        unit: 'bpm',
+        startTime: t1,
+        endTime: t1,
+        source: HealthDataSourceType.healthConnect,
+        metadata: const <String, Object?>{'heart_rate_kind': 'resting'},
+      ),
+      HealthRecord(
+        id: 'hr-m1',
+        metricType: HealthMetricType.heartRate,
+        value: 72,
+        unit: 'bpm',
+        startTime: t1.add(const Duration(minutes: 10)),
+        endTime: t1.add(const Duration(minutes: 10)),
+        source: HealthDataSourceType.healthConnect,
+        metadata: const <String, Object?>{'heart_rate_kind': 'measured'},
+      ),
+      HealthRecord(
+        id: 'hr-m2',
+        metricType: HealthMetricType.heartRate,
+        value: 92,
+        unit: 'bpm',
+        startTime: t2,
+        endTime: t2,
+        source: HealthDataSourceType.healthConnect,
+        metadata: const <String, Object?>{'heart_rate_kind': 'measured'},
+      ),
+    ];
+
+    final summary = calculator.calculate(records);
+    expect(summary.averageHeartRate, 82);
+    expect(summary.minHeartRate, 72);
+    expect(summary.maxHeartRate, 92);
+    expect(summary.latestHeartRate, 92);
+    expect(summary.latestHeartRateAt, t2);
+    expect(summary.restingHeartRate, 56);
+    expect(summary.heartRateSampleCount, 3);
+  });
+
+  test('HeartRateSparkline.downsample caps point count and preserves min/max peaks', () {
+    final raw = List<double>.generate(300, (index) {
+      if (index == 42) {
+        return 45;
+      }
+      if (index == 210) {
+        return 168;
+      }
+      return 70 + (index % 10).toDouble();
+    });
+    final reduced = HeartRateSparkline.downsample(raw, maxPoints: 96);
+    expect(reduced.length, lessThanOrEqualTo(96));
+    expect(reduced, contains(45));
+    expect(reduced, contains(168));
   });
 
   test('JsonReportSerializer and CsvReportSerializer serialize safely', () {

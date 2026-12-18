@@ -3,11 +3,20 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:health_samsung_scan/application/services/health_record_deduplicator.dart';
+import 'package:health_samsung_scan/application/services/health_summary_calculator.dart';
+import 'package:health_samsung_scan/application/services/report_bundle_builder.dart';
 import 'package:health_samsung_scan/application/services/samsung_csv_table_reader.dart';
+import 'package:health_samsung_scan/application/use_cases/import_samsung_export_use_case.dart';
 import 'package:health_samsung_scan/domain/entities/health_metric_type.dart';
 import 'package:health_samsung_scan/domain/entities/health_record.dart';
 import 'package:health_samsung_scan/domain/exceptions/app_exception.dart';
+import 'package:health_samsung_scan/domain/ports/report_serializer.dart';
+import 'package:health_samsung_scan/domain/ports/samsung_csv_metric_parser.dart';
+import 'package:health_samsung_scan/domain/ports/samsung_export_archive_reader.dart';
+import 'package:health_samsung_scan/infrastructure/samsung_export/in_memory_imported_record_store.dart';
 import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/exercise_csv_parser.dart';
+import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/heart_rate_binning_json_parser.dart';
 import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/heart_rate_csv_parser.dart';
 import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/pedometer_csv_parser.dart';
 import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/samsung_stream_matcher.dart';
@@ -15,6 +24,7 @@ import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/sleep_
 import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/spo2_csv_parser.dart';
 import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/stress_csv_parser.dart';
 import 'package:health_samsung_scan/infrastructure/samsung_export/samsung_export_file_reader.dart';
+import 'package:health_samsung_scan/infrastructure/serializers/json_report_serializer.dart';
 
 void main() {
   const tableReader = SamsungCsvTableReader();
@@ -206,6 +216,96 @@ void main() {
         reader.readFromZipBytes(corrupt),
         throwsA(isA<ExportParsingException>()),
       );
+    });
+
+    test('HeartRateCsvParser supports namespaced columns and min/max fallback', () {
+      const parser = HeartRateCsvParser();
+      expect(
+        parser.canParse('com.samsung.health.heart_rate.20261218.csv'),
+        isTrue,
+      );
+      const csv =
+          'com.samsung.health.heart_rate,1,3\n'
+          'com.samsung.health.heart_rate.datauuid,com.samsung.health.heart_rate.start_time,com.samsung.health.heart_rate.end_time,com.samsung.health.heart_rate.heart_rate,com.samsung.health.heart_rate.min,com.samsung.health.heart_rate.max,com.samsung.health.heart_rate.time_offset,\n'
+          'hr-ns-1,2026-12-18 10:00:00.000,2026-12-18 10:05:00.000,79,72,88,UTC-0300,\n'
+          'hr-ns-2,2026-12-18 11:00:00.000,2026-12-18 11:05:00.000,,60,80,UTC-0300,\n';
+
+      final records = parser.parse(
+        tableReader.readRows(csv),
+        fileName: 'com.samsung.health.heart_rate.20261218.csv',
+      );
+      expect(records, hasLength(2));
+      expect(records[0].value, 79);
+      expect(records[0].id, 'she_hr_hr-ns-1');
+      expect(records[0].metadata['time_offset_minutes'], -180);
+      expect(records[1].value, 70);
+      expect(records[1].metadata['estimated_from_min_max'], isTrue);
+    });
+
+    test('HeartRateBinningJsonParser and ImportSamsungExportUseCase read binning_data.json from ZIP', () async {
+      const jsonParser = HeartRateBinningJsonParser();
+      final binningJson = jsonEncode(<Map<String, Object?>>[
+        <String, Object?>{
+          'start_time': 1766052000000,
+          'end_time': 1766052060000,
+          'heart_rate': 74,
+          'heart_rate_min': 68,
+          'heart_rate_max': 80,
+        },
+        <String, Object?>{
+          'start_time': 1766052120000,
+          'end_time': 1766052180000,
+          'heart_rate': 0,
+          'heart_rate_min': 62,
+          'heart_rate_max': 70,
+        },
+        <String, Object?>{
+          'start_time': 1766052240000,
+          'end_time': 1766052300000,
+          'heart_rate': 0,
+        },
+      ]);
+
+      const jsonPath =
+          'jsons/com.samsung.shealth.tracker.heart_rate/a/hr-1.binning_data.json';
+      expect(jsonParser.canParse(jsonPath), isTrue);
+
+      final parsed = jsonParser.parse(binningJson, fileName: jsonPath);
+      expect(parsed, hasLength(2));
+      expect(parsed[0].value, 74);
+      expect(parsed[0].metadata['heart_rate_kind'], 'continuous_bin');
+      expect(parsed[1].value, 66);
+      expect(parsed[1].metadata['estimated_from_min_max'], isTrue);
+
+      final archive = Archive()
+        ..addFile(ArchiveFile.string(jsonPath, binningJson))
+        ..addFile(
+          ArchiveFile.string(
+            'jsons/com.samsung.shealth.tracker.heart_rate/a/other.json',
+            '{}',
+          ),
+        );
+      final zipBytes = Uint8List.fromList(ZipEncoder().encodeBytes(archive));
+
+      final store = InMemoryImportedRecordStore();
+      final useCase = ImportSamsungExportUseCase(
+        archiveReader: const SamsungExportFileReader(),
+        tableReader: tableReader,
+        parsers: const <SamsungCsvMetricParser>[HeartRateCsvParser()],
+        deduplicator: const HealthRecordDeduplicator(),
+        bundleBuilder: ReportBundleBuilder(
+          serializers: const <ReportSerializer>[JsonReportSerializer()],
+          summaryCalculator: const HealthSummaryCalculator(),
+        ),
+        importedRecordStore: store,
+      );
+
+      final result = await useCase.execute(<ExportInputFile>[
+        ExportInputFile(name: 'samsung_export.zip', bytes: zipBytes),
+      ]);
+      expect(result.parsedFiles, <String>[jsonPath]);
+      expect(result.bundle.records, hasLength(2));
+      expect(result.bundle.summary.heartRateSampleCount, 2);
     });
   });
 }
