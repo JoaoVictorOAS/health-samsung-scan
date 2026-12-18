@@ -70,6 +70,63 @@ jobs:
           flutter analyze
           flutter test
 
+      - name: Configure Gradle Maven Central mirror
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat <<'EOF' > "$HOME/.gradle/init.d/maven-central-mirror.gradle"
+          def mirrorUrl = "https://maven-central.storage-download.googleapis.com/maven2/"
+
+          def rewriteExistingRepos = { repos ->
+              repos.all { ArtifactRepository repo ->
+                  if (repo instanceof MavenArtifactRepository) {
+                      def url = repo.url.toString()
+                      if (url.startsWith("https://repo.maven.apache.org/maven2") ||
+                          url.startsWith("https://repo1.maven.org/maven2")) {
+                          repo.url = mirrorUrl
+                      }
+                  }
+              }
+          }
+
+          def prependMirrorBeforePluginPortal = { repos, boolean ensurePluginPortal ->
+              rewriteExistingRepos(repos)
+              def hasMirror = repos.any {
+                  it instanceof MavenArtifactRepository &&
+                      it.url.toString().startsWith("https://maven-central.storage-download.googleapis.com/maven2")
+              }
+              def hasPluginPortal = repos.any {
+                  it instanceof MavenArtifactRepository &&
+                      it.url.toString().startsWith("https://plugins.gradle.org/m2")
+              }
+              if (!hasMirror && (ensurePluginPortal || hasPluginPortal)) {
+                  def mirror = repos.maven {
+                      name = "GoogleMavenCentralMirror"
+                      url = mirrorUrl
+                  }
+                  repos.remove(mirror)
+                  repos.addFirst(mirror)
+              }
+              if (ensurePluginPortal && !hasPluginPortal) {
+                  repos.gradlePluginPortal()
+              }
+          }
+
+          gradle.beforeSettings { settings ->
+              rewriteExistingRepos(settings.pluginManagement.repositories)
+              rewriteExistingRepos(settings.dependencyResolutionManagement.repositories)
+          }
+
+          gradle.settingsEvaluated { settings ->
+              prependMirrorBeforePluginPortal(settings.pluginManagement.repositories, true)
+              rewriteExistingRepos(settings.dependencyResolutionManagement.repositories)
+          }
+
+          gradle.allprojects {
+              prependMirrorBeforePluginPortal(buildscript.repositories, false)
+              rewriteExistingRepos(repositories)
+          }
+          EOF
+
       - name: Build Android release APKs
         run: |
           if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
