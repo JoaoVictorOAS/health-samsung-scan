@@ -6,6 +6,7 @@ import 'package:health_samsung_scan/domain/entities/sync_run_result.dart';
 import 'package:health_samsung_scan/domain/exceptions/app_exception.dart';
 import 'package:health_samsung_scan/domain/ports/cloud_authenticator.dart';
 import 'package:health_samsung_scan/domain/ports/cloud_uploader.dart';
+import 'package:health_samsung_scan/domain/ports/report_serializer.dart';
 import 'package:health_samsung_scan/domain/ports/sync_config_store.dart';
 import 'package:health_samsung_scan/domain/ports/sync_history_store.dart';
 
@@ -69,23 +70,11 @@ class SyncHealthToCloudUseCase {
       }
 
       final reports = _bundleBuilder.serializeBundle(bundle, config);
-      final accessToken = await _authenticator.getAccessToken(
-        interactive: !isBackground,
+      final uploadedNames = await _uploadWithAuthRetry(
+        config: config,
+        reports: reports,
+        isBackground: isBackground,
       );
-      final folderId = await _uploader.ensureFolder(
-        config.driveFolderName,
-        accessToken: accessToken,
-      );
-
-      final uploadedNames = <String>[];
-      for (final report in reports) {
-        final uploaded = await _uploader.uploadFile(
-          folderId: folderId,
-          report: report,
-          accessToken: accessToken,
-        );
-        uploadedNames.add(uploaded.fileName);
-      }
 
       await _configStore.save(config.copyWith(lastSyncAt: now));
       final sourceLabels = bundle.sources.map((s) => s.displayLabel).toList();
@@ -135,6 +124,58 @@ class SyncHealthToCloudUseCase {
         ),
       );
     }
+  }
+
+  Future<List<String>> _uploadWithAuthRetry({
+    required SyncConfiguration config,
+    required List<SerializedReport> reports,
+    required bool isBackground,
+  }) async {
+    final accessToken = await _authenticator.getAccessToken(
+      interactive: !isBackground,
+    );
+    try {
+      return await _uploadReports(
+        config: config,
+        reports: reports,
+        accessToken: accessToken,
+      );
+    } on CloudAuthException {
+      await _authenticator.invalidateAccessToken(accessToken);
+      if (isBackground) {
+        rethrow;
+      }
+      final refreshedToken = await _authenticator.getAccessToken(
+        interactive: true,
+      );
+      return await _uploadReports(
+        config: config,
+        reports: reports,
+        accessToken: refreshedToken,
+      );
+    }
+  }
+
+  Future<List<String>> _uploadReports({
+    required SyncConfiguration config,
+    required List<SerializedReport> reports,
+    required String accessToken,
+  }) async {
+    final folderId = await _uploader.ensureFolder(
+      config.driveFolderName,
+      accessToken: accessToken,
+    );
+
+    final uploadedNames = <String>[];
+    for (final report in reports) {
+      final uploaded = await _uploader.uploadFile(
+        folderId: folderId,
+        report: report,
+        accessToken: accessToken,
+      );
+      uploadedNames.add(uploaded.fileName);
+    }
+    return uploadedNames;
   }
 
   Future<HealthReportBundle> _resolveBundle(

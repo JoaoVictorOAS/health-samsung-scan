@@ -14,18 +14,14 @@ class SyncConfiguration {
   }) : enabledMetrics = Set<HealthMetricType>.unmodifiable(enabledMetrics),
        lastSyncAt = lastSyncAt?.toUtc();
 
+  static const String defaultDriveFolderName = 'Samsung Health Scans';
+
   factory SyncConfiguration.defaults() {
-    const defaultFolder = String.fromEnvironment(
-      'DEFAULT_DRIVE_FOLDER_NAME',
-      defaultValue: 'Samsung Health Scans',
-    );
     return SyncConfiguration(
       autoSyncEnabled: false,
       intervalHours: 24,
       lookbackDays: 7,
-      driveFolderName: defaultFolder.trim().isEmpty
-          ? 'Samsung Health Scans'
-          : defaultFolder.trim(),
+      driveFolderName: defaultDriveFolderName,
       exportJson: true,
       exportCsv: true,
       wifiOnly: true,

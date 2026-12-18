@@ -7,6 +7,12 @@ abstract interface class CloudAuthenticator {
 
   Future<CloudAccount> signIn();
 
+  Future<CloudAccount> requestDrivePermissions();
+
+  Future<bool> hasDriveWritePermission();
+
+  Future<void> invalidateAccessToken(String accessToken);
+
   Future<void> signOut();
 
   Future<String> getAccessToken({required bool interactive});
