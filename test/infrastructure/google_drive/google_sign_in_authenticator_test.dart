@@ -360,6 +360,51 @@ void main() {
             ),
           ),
         );
+
+        adapter.errorToThrow = const GoogleSignInException(
+          code: GoogleSignInExceptionCode.unknownError,
+          description: 'status=UNREGISTERED_ON_API_CONSOLE',
+        );
+        await expectLater(
+          authenticator.signIn(),
+          throwsA(
+            isA<CloudAuthException>()
+                .having(
+                  (e) => e.message,
+                  'message',
+                  contains('com.joaovictoroas.health_samsung_scan'),
+                )
+                .having((e) => e.message, 'message', contains('SHA-1')),
+          ),
+        );
+
+        adapter.errorToThrow = Exception(
+          'PlatformException(error, UNREGISTERED_ON_API_CONSOLE, null)',
+        );
+        await expectLater(
+          authenticator.requestDrivePermissions(),
+          throwsA(
+            isA<CloudAuthException>()
+                .having(
+                  (e) => e.message,
+                  'message',
+                  contains('com.joaovictoroas.health_samsung_scan'),
+                )
+                .having((e) => e.message, 'message', contains('SHA-1')),
+          ),
+        );
+
+        adapter.errorToThrow = Exception('ACCESS_DENIED: not a tester');
+        await expectLater(
+          authenticator.signInSilently(),
+          throwsA(
+            isA<CloudAuthException>().having(
+              (e) => e.message,
+              'message',
+              contains('Test Users'),
+            ),
+          ),
+        );
       },
     );
   });

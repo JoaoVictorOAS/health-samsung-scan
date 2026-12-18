@@ -369,6 +369,47 @@ class _GoogleAccountSurface extends StatelessWidget {
               ],
             ],
           ),
+          if (!hasDrivePermission) ...<Widget>[
+            const SizedBox(height: 8),
+            Theme(
+              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: const EdgeInsets.only(bottom: 4),
+                dense: true,
+                leading: Icon(
+                  Icons.help_outline_rounded,
+                  size: 18,
+                  color: tokens.textSecondary,
+                ),
+                title: Text(
+                  'Ajuda: erro UNREGISTERED_ON_API_CONSOLE?',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.textSecondary,
+                  ),
+                ),
+                children: <Widget>[
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '1. No Google Cloud Console, ative a Google Drive API.\n'
+                      '2. Em Tela de consentimento OAuth, adicione seu e-mail em Test Users.\n'
+                      '3. Em Credenciais → ID do cliente OAuth → Android, cadastre:\n'
+                      '   Pacote: com.joaovictoroas.health_samsung_scan\n'
+                      '   SHA-1: o fingerprint fixo exibido na release (zero .env).',
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.45,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );

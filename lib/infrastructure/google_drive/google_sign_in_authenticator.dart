@@ -81,14 +81,14 @@ class GoogleSignInAuthenticator implements CloudAuthenticator {
       _cachedAccount = null;
       return null;
     } on GoogleSignInException catch (error) {
-      throw _mapGoogleSignInException(
+      throw _classifyAuthError(
         error,
         fallbackMessage: 'Não foi possível verificar a sessão do Google Drive.',
       );
     } catch (error) {
-      throw CloudAuthException(
-        'Não foi possível verificar a sessão do Google Drive.',
-        cause: error,
+      throw _classifyAuthError(
+        error,
+        fallbackMessage: 'Não foi possível verificar a sessão do Google Drive.',
       );
     }
   }
@@ -134,15 +134,16 @@ class GoogleSignInAuthenticator implements CloudAuthenticator {
     } on AppException {
       rethrow;
     } on GoogleSignInException catch (error) {
-      throw _mapGoogleSignInException(
+      throw _classifyAuthError(
         error,
         fallbackMessage:
             'Falha ao conectar conta Google e autorizar o Google Drive.',
       );
     } catch (error) {
-      throw CloudAuthException(
-        'Falha ao conectar conta Google e autorizar o Google Drive.',
-        cause: error,
+      throw _classifyAuthError(
+        error,
+        fallbackMessage:
+            'Falha ao conectar conta Google e autorizar o Google Drive.',
       );
     }
   }
@@ -232,40 +233,55 @@ class GoogleSignInAuthenticator implements CloudAuthenticator {
     } on AppException {
       rethrow;
     } on GoogleSignInException catch (error) {
-      throw _mapGoogleSignInException(
+      throw _classifyAuthError(
         error,
         fallbackMessage: 'Falha na autorização do Google Drive.',
       );
     } catch (error) {
-      throw CloudAuthException(
-        'Erro ao obter token de acesso do Google Drive.',
-        cause: error,
+      throw _classifyAuthError(
+        error,
+        fallbackMessage: 'Erro ao obter token de acesso do Google Drive.',
       );
     }
   }
 
-  CloudAuthException _mapGoogleSignInException(
-    GoogleSignInException error, {
+  CloudAuthException _classifyAuthError(
+    Object error, {
     required String fallbackMessage,
   }) {
-    if (error.code == GoogleSignInExceptionCode.canceled) {
+    if (error is GoogleSignInException &&
+        error.code == GoogleSignInExceptionCode.canceled) {
       return CloudAuthException(
         'Conexão com o Google cancelada.',
         cause: error,
       );
     }
 
-    final raw = '${error.description ?? ''} ${error.details ?? ''}';
+    final raw = error is GoogleSignInException
+        ? '${error.description ?? ''} ${error.details ?? ''} $error'
+        : error.toString();
     final upper = raw.toUpperCase();
-    if (upper.contains('10:') ||
+
+    if (upper.contains('UNREGISTERED_ON_API_CONSOLE') ||
         upper.contains('DEVELOPER_ERROR') ||
+        upper.contains('10:') ||
         upper.contains('28444') ||
         upper.contains('NOT REGISTERED')) {
       return CloudAuthException(
-        'Este build Android ainda não foi autorizado no Google Cloud Console (pacote + SHA-1). Habilite a Google Drive API e cadastre o OAuth Client Android.',
+        'App não registrado no Google Cloud Console (UNREGISTERED_ON_API_CONSOLE). Cadastre um OAuth Client Android para o pacote com.joaovictoroas.health_samsung_scan com o SHA-1 fixo desta release, ative a Google Drive API e adicione seu e-mail em Test Users.',
         cause: error,
       );
     }
+
+    if (upper.contains('ACCESS_DENIED') ||
+        upper.contains('ORG_INTERNAL') ||
+        upper.contains('TESTER')) {
+      return CloudAuthException(
+        'Acesso negado pela tela de consentimento OAuth. Adicione seu e-mail em Test Users no Google Cloud Console e tente novamente.',
+        cause: error,
+      );
+    }
+
     if (upper.contains('7:') || upper.contains('NETWORK_ERROR')) {
       return CloudAuthException(
         'Sem conexão com a internet para conectar com o Google.',
@@ -273,7 +289,9 @@ class GoogleSignInAuthenticator implements CloudAuthenticator {
       );
     }
 
-    final description = error.description?.trim() ?? '';
+    final description = error is GoogleSignInException
+        ? (error.description?.trim() ?? '')
+        : '';
     return CloudAuthException(
       description.isNotEmpty ? description : fallbackMessage,
       cause: error,
