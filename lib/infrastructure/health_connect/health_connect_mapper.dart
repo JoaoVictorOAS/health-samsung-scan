@@ -8,7 +8,10 @@ class HealthConnectMapper {
   static const Map<HealthMetricType, List<HealthDataType>>
   _metricToHealthTypes = <HealthMetricType, List<HealthDataType>>{
     HealthMetricType.steps: <HealthDataType>[HealthDataType.STEPS],
-    HealthMetricType.heartRate: <HealthDataType>[HealthDataType.HEART_RATE],
+    HealthMetricType.heartRate: <HealthDataType>[
+      HealthDataType.HEART_RATE,
+      HealthDataType.RESTING_HEART_RATE,
+    ],
     HealthMetricType.sleepStage: <HealthDataType>[HealthDataType.SLEEP_SESSION],
     HealthMetricType.exercise: <HealthDataType>[HealthDataType.WORKOUT],
     HealthMetricType.oxygenSaturation: <HealthDataType>[
@@ -66,7 +69,9 @@ class HealthConnectMapper {
 
     final device = _resolveDeviceName(point);
     final stableId = point.uuid.isNotEmpty
-        ? point.uuid
+        ? (metric == HealthMetricType.heartRate
+              ? '${point.uuid}_${point.dateFrom.toUtc().millisecondsSinceEpoch}'
+              : point.uuid)
         : 'hc_${metric.key}_${point.dateFrom.toUtc().millisecondsSinceEpoch}';
 
     return HealthRecord(
@@ -85,7 +90,8 @@ class HealthConnectMapper {
   HealthMetricType? _mapHealthDataType(HealthDataType type) {
     return switch (type) {
       HealthDataType.STEPS => HealthMetricType.steps,
-      HealthDataType.HEART_RATE => HealthMetricType.heartRate,
+      HealthDataType.HEART_RATE ||
+      HealthDataType.RESTING_HEART_RATE => HealthMetricType.heartRate,
       HealthDataType.SLEEP_SESSION ||
       HealthDataType.SLEEP_ASLEEP ||
       HealthDataType.SLEEP_LIGHT ||
@@ -146,12 +152,20 @@ class HealthConnectMapper {
     }
 
     if (value is NumericHealthValue) {
+      final numericValue = value.numericValue.toDouble();
+      if (metric == HealthMetricType.heartRate && numericValue <= 0) {
+        return null;
+      }
       return (
-        value.numericValue.toDouble(),
+        numericValue,
         metric.defaultUnit,
         <String, Object?>{
           'source_app': point.sourceName,
           'recording_method': point.recordingMethod.name,
+          if (metric == HealthMetricType.heartRate)
+            'heart_rate_kind': point.type == HealthDataType.RESTING_HEART_RATE
+                ? 'resting'
+                : 'measured',
         },
       );
     }

@@ -41,26 +41,48 @@ class HealthConnectPermissionGateway implements HealthPermissionGateway {
   }
 
   @override
-  Future<bool> hasReadPermissions(Set<HealthMetricType> metrics) async {
-    final types = _mapper.mapToHealthTypes(metrics);
-    if (types.isEmpty) {
-      return false;
+  Future<Set<HealthMetricType>> getGrantedReadMetrics(
+    Set<HealthMetricType> metrics,
+  ) async {
+    if (metrics.isEmpty) {
+      return const <HealthMetricType>{};
     }
     try {
       await _ensureConfigured();
       final available = await _health.isHealthConnectAvailable();
       if (!available) {
-        return false;
+        return const <HealthMetricType>{};
       }
-      final permissions = List<HealthDataAccess>.filled(
-        types.length,
-        HealthDataAccess.READ,
-      );
-      return await _health.hasPermissions(types, permissions: permissions) ??
-          false;
+      final granted = <HealthMetricType>{};
+      for (final metric in metrics) {
+        final types = _mapper.mapToHealthTypes(<HealthMetricType>{metric});
+        var metricGranted = false;
+        for (final type in types) {
+          final hasTypePermission =
+              await _health.hasPermissions(
+                <HealthDataType>[type],
+                permissions: const <HealthDataAccess>[HealthDataAccess.READ],
+              ) ??
+              false;
+          if (hasTypePermission) {
+            metricGranted = true;
+            break;
+          }
+        }
+        if (metricGranted) {
+          granted.add(metric);
+        }
+      }
+      return granted;
     } catch (_) {
-      return false;
+      return const <HealthMetricType>{};
     }
+  }
+
+  @override
+  Future<bool> hasReadPermissions(Set<HealthMetricType> metrics) async {
+    final granted = await getGrantedReadMetrics(metrics);
+    return granted.isNotEmpty;
   }
 
   @override

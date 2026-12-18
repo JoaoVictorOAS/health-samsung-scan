@@ -5,6 +5,10 @@ enum HealthConnectAvailability { available, updateRequired, unavailable }
 abstract interface class HealthPermissionGateway {
   Future<HealthConnectAvailability> checkAvailability();
 
+  Future<Set<HealthMetricType>> getGrantedReadMetrics(
+    Set<HealthMetricType> metrics,
+  );
+
   Future<bool> hasReadPermissions(Set<HealthMetricType> metrics);
 
   Future<bool> requestReadPermissions(Set<HealthMetricType> metrics);

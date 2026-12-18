@@ -47,22 +47,41 @@ class HealthConnectDataSource implements HealthDataSource {
       }
 
       final collected = <HealthDataPoint>[];
+      var authorizedTypeCount = 0;
+      var failedTypeCount = 0;
+      Object? lastError;
+      final localStartTime = startTime.toLocal();
+      final bufferedEndTime = endTime.add(const Duration(minutes: 1)).toLocal();
+
       for (final type in types) {
-        final permissions = <HealthDataAccess>[HealthDataAccess.READ];
         final granted =
-            await _health.hasPermissions(<HealthDataType>[
-              type,
-            ], permissions: permissions) ??
+            await _health.hasPermissions(
+              <HealthDataType>[type],
+              permissions: const <HealthDataAccess>[HealthDataAccess.READ],
+            ) ??
             false;
         if (!granted) {
           continue;
         }
-        final points = await _health.getHealthDataFromTypes(
-          types: <HealthDataType>[type],
-          startTime: startTime.toLocal(),
-          endTime: endTime.toLocal(),
+        authorizedTypeCount++;
+        try {
+          final points = await _health.getHealthDataFromTypes(
+            types: <HealthDataType>[type],
+            startTime: localStartTime,
+            endTime: bufferedEndTime,
+          );
+          collected.addAll(points);
+        } catch (error) {
+          failedTypeCount++;
+          lastError = error;
+        }
+      }
+
+      if (authorizedTypeCount > 0 && failedTypeCount == authorizedTypeCount) {
+        throw HealthSourceException(
+          'Falha ao ler dados sincronizados no Health Connect.',
+          cause: lastError,
         );
-        collected.addAll(points);
       }
 
       return _mapper.mapPoints(collected);
