@@ -1,0 +1,129 @@
+name: Release Android APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Build & Publish Android APK
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Flutter 3.50.0
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.0"
+          channel: stable
+          cache: true
+
+      - name: Resolve release tag
+        id: tag
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$REF_NAME"
+          fi
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$'; then
+            echo "Invalid release tag: $TAG" >&2
+            exit 1
+          fi
+          echo "value=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Verify formatting, static analysis, and tests
+        run: |
+          dart format --output=none --set-exit-if-changed lib test
+          flutter analyze
+          flutter test
+
+      - name: Build Android release APKs
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+          flutter build apk --release --split-per-abi
+          flutter build apk --release
+
+      - name: Package release assets
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.value }}
+        run: |
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/health-samsung-scan-${RELEASE_TAG}-arm64.apk"
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "dist/health-samsung-scan-${RELEASE_TAG}-armeabi-v7a.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/health-samsung-scan-${RELEASE_TAG}-universal.apk"
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          ls -lh dist/
+
+      - name: Upload APK build artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: health-samsung-scan-${{ steps.tag.outputs.value }}-apks
+          path: dist/*
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.tag.outputs.value }}
+        run: |
+          NOTES=$(cat <<'EOF'
+          ## Health Samsung Scan
+
+          ### Qual APK baixar?
+          - **`arm64.apk`** (recomendado, ~19 MB): celulares Android modernos 64-bit (incluindo linha Samsung Galaxy recente).
+          - **`armeabi-v7a.apk`** (~17 MB): aparelhos Android 32-bit mais antigos.
+          - **`universal.apk`** (~53 MB): compatível com todas as arquiteturas.
+
+          ### Instalação no Android
+          1. Baixe o APK no celular.
+          2. Permita **Instalar apps desconhecidos** para o navegador ou gerenciador de arquivos quando solicitado.
+          3. Abra o arquivo APK para concluir a instalação.
+
+          > **Nota:** Esta build de teste utiliza assinatura debug padrão do Flutter para facilitar o sideloading. Para publicação ou atualizações com chave própria, configure um keystore de release fora do repositório.
+
+          ### Integridade
+          Verifique os hashes SHA-256 em `SHA256SUMS.txt`.
+          EOF
+          )
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" dist/*.apk dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "$RELEASE_TAG" dist/*.apk dist/SHA256SUMS.txt \
+              --title "Health Samsung Scan ${RELEASE_TAG}" \
+              --notes "$NOTES"
+          fi
