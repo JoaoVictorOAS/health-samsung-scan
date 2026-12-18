@@ -31,7 +31,7 @@ val hasReleaseSigning =
 
 android {
     namespace = "com.joaovictoroas.health_samsung_scan"
-    compileSdk = 36
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

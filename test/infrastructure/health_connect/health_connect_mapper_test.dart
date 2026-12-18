@@ -33,6 +33,7 @@ class _FakeHealth extends Fake implements Health {
     required DateTime endTime,
     List<RecordingMethod> recordingMethodsToFilter = const <RecordingMethod>[],
     Map<HealthDataType, HealthDataUnit>? preferredUnits,
+    int? limit,
   }) async {
     final type = types.first;
     final lookbackDays = endTime.difference(startTime).inDays;
