@@ -158,6 +158,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ steps.tag.outputs.value }}
         run: |
+          APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          APK_SHA1="indisponível"
+          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+            RAW_SHA1=$("$APKSIGNER" verify --print-certs "dist/health-samsung-scan-${RELEASE_TAG}-arm64.apk" 2>/dev/null | awk '/SHA-1 digest:/ {print toupper($NF); exit}' || true)
+            if [ -n "$RAW_SHA1" ]; then
+              APK_SHA1=$(printf '%s' "$RAW_SHA1" | sed 's/../&:/g; s/:$//')
+            fi
+          fi
           NOTES=$(cat <<'EOF'
           ## Health Samsung Scan
 
@@ -171,12 +179,17 @@ jobs:
           2. Permita **Instalar apps desconhecidos** para o navegador ou gerenciador de arquivos quando solicitado.
           3. Abra o arquivo APK para concluir a instalação.
 
-          > **Nota:** Esta build de teste utiliza assinatura debug padrão do Flutter para facilitar o sideloading. Para publicação ou atualizações com chave própria, configure um keystore de release fora do repositório.
+          ### Assinatura e Google Drive OAuth (Android)
+          - **Package:** `com.joaovictoroas.health_samsung_scan`
+          - **SHA-1 público deste build:** `__APK_SHA1__`
+
+          > **Nota:** Esta build de teste utiliza assinatura debug padrão do Flutter para facilitar o sideloading. Caso configure um OAuth Client Android no Google Cloud Console para autorizar este APK com o Google Drive, utilize o package e o SHA-1 público acima (nenhuma chave é necessária em `.env`).
 
           ### Integridade
           Verifique os hashes SHA-256 em `SHA256SUMS.txt`.
           EOF
           )
+          NOTES=${NOTES//__APK_SHA1__/$APK_SHA1}
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" dist/*.apk dist/SHA256SUMS.txt --clobber
           else
