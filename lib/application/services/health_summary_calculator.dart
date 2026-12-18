@@ -21,8 +21,10 @@ class HealthSummaryCalculator {
     HealthRecord? latestRestingRecord;
     final spo2Values = <double>[];
     final stressValues = <double>[];
+    HealthRecord? latestStressRecord;
     final counts = <HealthMetricType, int>{};
     HealthRecord? latestWeight;
+    HealthRecord? latestHeight;
 
     for (final record in records) {
       counts[record.metricType] = (counts[record.metricType] ?? 0) + 1;
@@ -49,7 +51,15 @@ class HealthSummaryCalculator {
         case HealthMetricType.oxygenSaturation:
           spo2Values.add(record.value);
         case HealthMetricType.stress:
+          if (!record.value.isFinite ||
+              record.value <= 0 ||
+              record.value > 100) {
+            continue;
+          }
           stressValues.add(record.value);
+          if (_isMoreRecent(record, latestStressRecord)) {
+            latestStressRecord = record;
+          }
         case HealthMetricType.exercise:
           workoutCount++;
         case HealthMetricType.calories:
@@ -57,9 +67,18 @@ class HealthSummaryCalculator {
         case HealthMetricType.distance:
           totalDistanceMeters += record.value;
         case HealthMetricType.weight:
-          if (latestWeight == null ||
-              record.startTime.isAfter(latestWeight.startTime)) {
+          if (!record.value.isFinite || record.value <= 0) {
+            continue;
+          }
+          if (_isMoreRecent(record, latestWeight)) {
             latestWeight = record;
+          }
+        case HealthMetricType.height:
+          if (!record.value.isFinite || record.value <= 0) {
+            continue;
+          }
+          if (_isMoreRecent(record, latestHeight)) {
+            latestHeight = record;
           }
         case HealthMetricType.bodyFat:
         case HealthMetricType.bloodPressureSystolic:
@@ -86,8 +105,15 @@ class HealthSummaryCalculator {
       totalSleepMinutes: totalSleepMinutes,
       averageOxygenSaturation: _averageOrNull(spo2Values),
       averageStressScore: _averageOrNull(stressValues),
+      latestStressScore: latestStressRecord?.value,
+      minStressScore: _minOrNull(stressValues),
+      maxStressScore: _maxOrNull(stressValues),
+      stressSampleCount: stressValues.length,
       workoutCount: workoutCount,
       latestWeightKg: latestWeight?.value,
+      latestWeightAt: latestWeight?.endTime,
+      latestHeightMeters: latestHeight?.value,
+      latestHeightAt: latestHeight?.endTime,
       totalCaloriesKcal: totalCaloriesKcal,
       totalDistanceMeters: totalDistanceMeters,
       totalRecords: records.length,

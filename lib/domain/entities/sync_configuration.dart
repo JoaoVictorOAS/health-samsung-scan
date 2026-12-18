@@ -15,6 +15,7 @@ class SyncConfiguration {
        lastSyncAt = lastSyncAt?.toUtc();
 
   static const String defaultDriveFolderName = 'Samsung Health Scans';
+  static const int currentSchemaVersion = 2;
 
   factory SyncConfiguration.defaults() {
     return SyncConfiguration(
@@ -68,6 +69,7 @@ class SyncConfiguration {
 
   Map<String, Object?> toJson() {
     return <String, Object?>{
+      'schema_version': currentSchemaVersion,
       'auto_sync_enabled': autoSyncEnabled,
       'interval_hours': intervalHours,
       'lookback_days': lookbackDays,
@@ -83,6 +85,8 @@ class SyncConfiguration {
   static SyncConfiguration fromJson(Map<String, Object?> json) {
     final defaults = SyncConfiguration.defaults();
 
+    final schemaVersionRaw = json['schema_version'];
+    final schemaVersion = schemaVersionRaw is int ? schemaVersionRaw : 1;
     final autoSync = json['auto_sync_enabled'];
     final interval = json['interval_hours'];
     final lookback = json['lookback_days'];
@@ -103,6 +107,9 @@ class SyncConfiguration {
           }
         }
       }
+    }
+    if (schemaVersion < currentSchemaVersion && parsedMetrics.isNotEmpty) {
+      parsedMetrics.add(HealthMetricType.height);
     }
 
     final resolvedFolder = folder is String && folder.trim().isNotEmpty

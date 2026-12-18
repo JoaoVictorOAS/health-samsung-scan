@@ -51,7 +51,11 @@ class DashboardPage extends StatelessWidget {
             samples: controller.heartRateSeries,
           ),
           const SizedBox(height: 12),
-          _VitalsGrid(summary: summary, onTapStressMissing: onOpenExport),
+          _VitalsGrid(
+            controller: controller,
+            summary: summary,
+            onTapStressMissing: onOpenExport,
+          ),
           const SizedBox(height: 12),
           _RecentRecordsSurface(
             records: bundle?.records ?? const <HealthRecord>[],
@@ -501,24 +505,50 @@ class _HeartRateSurface extends StatelessWidget {
 }
 
 class _VitalsGrid extends StatelessWidget {
-  const _VitalsGrid({required this.summary, required this.onTapStressMissing});
+  const _VitalsGrid({
+    required this.controller,
+    required this.summary,
+    required this.onTapStressMissing,
+  });
 
+  final DashboardController controller;
   final HealthSummary summary;
   final VoidCallback onTapStressMissing;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppTelemetryColors.of(context);
+    final hcAvailable =
+        controller.healthConnectAvailability ==
+        HealthConnectAvailability.available;
     final sleepHours = (summary.totalSleepMinutes / 60.0).toStringAsFixed(1);
     final spo2 = summary.averageOxygenSaturation != null
         ? '${summary.averageOxygenSaturation!.toStringAsFixed(1)}%'
         : '--';
-    final stress = summary.averageStressScore != null
-        ? summary.averageStressScore!.toStringAsFixed(0)
-        : '--';
+    final bmi = summary.bmi;
     final weight = summary.latestWeightKg != null
         ? '${summary.latestWeightKg!.toStringAsFixed(1)} kg'
         : '--';
+    final needsWeightPerm =
+        summary.latestWeightKg == null &&
+        hcAvailable &&
+        !controller.hasWeightPermission;
+    final weightSubtitle = needsWeightPerm
+        ? 'Toque p/ autorizar HC'
+        : (bmi != null ? 'IMC ${bmi.toStringAsFixed(1)}' : 'Última medição');
+
+    final height = summary.latestHeightMeters != null
+        ? '${summary.latestHeightMeters!.toStringAsFixed(2)} m'
+        : '--';
+    final needsHeightPerm =
+        summary.latestHeightMeters == null &&
+        hcAvailable &&
+        !controller.hasHeightPermission;
+    final heightSubtitle = needsHeightPerm
+        ? 'Toque p/ autorizar HC'
+        : (bmi != null
+              ? 'IMC ${bmi.toStringAsFixed(1)}'
+              : 'Perfil / Health Connect');
 
     return Column(
       children: <Widget>[
@@ -550,27 +580,141 @@ class _VitalsGrid extends StatelessWidget {
           children: <Widget>[
             Expanded(
               child: _VitalTile(
-                title: 'Estresse',
-                value: stress,
-                subtitle: stress == '--' ? 'Via exportação CSV' : 'Score médio',
-                icon: Icons.psychology_rounded,
-                accent: tokens.stress,
-                onTap: stress == '--' ? onTapStressMissing : null,
+                title: 'Peso',
+                value: weight,
+                subtitle: weightSubtitle,
+                icon: Icons.monitor_weight_outlined,
+                accent: tokens.accent,
+                onTap: needsWeightPerm
+                    ? controller.requestBodyMetricsPermission
+                    : null,
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: _VitalTile(
-                title: 'Peso',
-                value: weight,
-                subtitle: '${summary.totalRecords} registro(s)',
-                icon: Icons.monitor_weight_outlined,
-                accent: tokens.accent,
+                title: 'Altura',
+                value: height,
+                subtitle: heightSubtitle,
+                icon: Icons.height_rounded,
+                accent: tokens.activity,
+                onTap: needsHeightPerm
+                    ? controller.requestBodyMetricsPermission
+                    : null,
               ),
             ),
           ],
         ),
+        const SizedBox(height: 12),
+        _StressSurface(summary: summary, onTapMissing: onTapStressMissing),
       ],
+    );
+  }
+}
+
+class _StressSurface extends StatelessWidget {
+  const _StressSurface({required this.summary, required this.onTapMissing});
+
+  final HealthSummary summary;
+  final VoidCallback onTapMissing;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTelemetryColors.of(context);
+    final scoreValue = summary.latestStressScore ?? summary.averageStressScore;
+    final hasData = scoreValue != null;
+    final headline = hasData ? '${scoreValue.round()}' : '--';
+    final hasRange =
+        summary.minStressScore != null && summary.maxStressScore != null;
+    final rangeLabel = hasRange
+        ? '${summary.minStressScore!.round()}–${summary.maxStressScore!.round()}'
+        : null;
+
+    return TelemetrySurface(
+      padding: const EdgeInsets.all(16),
+      onTap: hasData ? null : onTapMissing,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.psychology_rounded, size: 18, color: tokens.stress),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Estresse',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.textSecondary,
+                  ),
+                ),
+              ),
+              if (rangeLabel != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Text(
+                    rangeLabel,
+                    style: AppTypography.tabular(
+                      TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: <Widget>[
+              Text(
+                headline,
+                style: AppTypography.tabular(
+                  TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.5,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+              ),
+              if (hasData) ...<Widget>[
+                const SizedBox(width: 6),
+                Text(
+                  '/ 100',
+                  style: AppTypography.tabular(
+                    TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            hasData
+                ? 'Média ${(summary.averageStressScore ?? scoreValue).round()} • ${summary.stressSampleCount} amostra(s)'
+                : 'O Samsung Health não envia Estresse para o Health Connect. Toque aqui para importar o ZIP/CSV ("Baixar dados pessoais").',
+            style: TextStyle(fontSize: 12, color: tokens.textSecondary),
+          ),
+        ],
+      ),
     );
   }
 }

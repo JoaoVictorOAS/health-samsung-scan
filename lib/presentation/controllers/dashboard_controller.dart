@@ -77,6 +77,12 @@ class DashboardController extends ChangeNotifier {
   bool get hasHealthPermissions => _hasHealthPermissions;
   bool get hasHeartRatePermission =>
       _grantedHealthMetrics.contains(HealthMetricType.heartRate);
+  bool get hasWeightPermission =>
+      _grantedHealthMetrics.contains(HealthMetricType.weight);
+  bool get hasHeightPermission =>
+      _grantedHealthMetrics.contains(HealthMetricType.height);
+  bool get hasBodyMetricsPermission =>
+      hasWeightPermission && hasHeightPermission;
   CloudAccount? get cloudAccount => _cloudAccount;
   bool get hasDriveWritePermission =>
       _cloudAccount?.hasDrivePermission ?? false;
@@ -197,6 +203,32 @@ class DashboardController extends ChangeNotifier {
         _statusMessage = 'Permissão de batimentos cardíacos concedida.';
       } else {
         _errorMessage = 'Autorize "Frequência cardíaca" no Health Connect para monitorar os batimentos.';
+      }
+    } on AppException catch (error) {
+      _errorMessage = error.message;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> requestBodyMetricsPermission() async {
+    _isLoading = true;
+    _clearFeedback();
+    notifyListeners();
+
+    try {
+      await _permissionGateway.requestReadPermissions(const <HealthMetricType>{
+        HealthMetricType.weight,
+        HealthMetricType.height,
+        HealthMetricType.bodyFat,
+      });
+      await _refreshHealthPermissionState();
+      if (hasWeightPermission || hasHeightPermission) {
+        await _collectCurrentWindow();
+        _statusMessage = 'Permissões de peso e altura concedidas.';
+      } else {
+        _errorMessage = 'Autorize "Peso" e "Altura" no Health Connect para ler os dados corporais.';
       }
     } on AppException catch (error) {
       _errorMessage = error.message;

@@ -11,6 +11,12 @@ class HealthConnectDataSource implements HealthDataSource {
     this._mapper = const HealthConnectMapper(),
   });
 
+  static const Set<HealthDataType> _profileTypes = <HealthDataType>{
+    HealthDataType.WEIGHT,
+    HealthDataType.HEIGHT,
+    HealthDataType.BODY_FAT_PERCENTAGE,
+  };
+
   final Health _health;
   final HealthConnectMapper _mapper;
   bool _configured = false;
@@ -70,7 +76,18 @@ class HealthConnectDataSource implements HealthDataSource {
             startTime: localStartTime,
             endTime: bufferedEndTime,
           );
-          collected.addAll(points);
+          if (points.isNotEmpty) {
+            collected.addAll(points);
+          } else if (_profileTypes.contains(type)) {
+            final latest = await _readLatestHistoricalPoint(
+              type: type,
+              primaryStartTime: localStartTime,
+              endTime: bufferedEndTime,
+            );
+            if (latest != null) {
+              collected.add(latest);
+            }
+          }
         } catch (error) {
           failedTypeCount++;
           lastError = error;
@@ -93,5 +110,55 @@ class HealthConnectDataSource implements HealthDataSource {
         cause: error,
       );
     }
+  }
+
+  Future<HealthDataPoint?> _readLatestHistoricalPoint({
+    required HealthDataType type,
+    required DateTime primaryStartTime,
+    required DateTime endTime,
+  }) async {
+    final fullHistoryStart = endTime.subtract(const Duration(days: 3650));
+    try {
+      final historical = await _health.getHealthDataFromTypes(
+        types: <HealthDataType>[type],
+        startTime: fullHistoryStart,
+        endTime: endTime,
+      );
+      if (historical.isNotEmpty) {
+        return _pickMostRecent(historical);
+      }
+    } catch (_) {
+      // READ_HEALTH_DATA_HISTORY may not be granted; fall back to 30 days.
+    }
+
+    final thirtyDaysStart = endTime.subtract(const Duration(days: 30));
+    if (!thirtyDaysStart.isBefore(primaryStartTime)) {
+      return null;
+    }
+    try {
+      final recent = await _health.getHealthDataFromTypes(
+        types: <HealthDataType>[type],
+        startTime: thirtyDaysStart,
+        endTime: endTime,
+      );
+      if (recent.isNotEmpty) {
+        return _pickMostRecent(recent);
+      }
+    } catch (_) {
+      // Best-effort historical fallback for anthropometric metrics.
+    }
+    return null;
+  }
+
+  HealthDataPoint _pickMostRecent(List<HealthDataPoint> points) {
+    var latest = points.first;
+    for (final candidate in points.skip(1)) {
+      final endCmp = candidate.dateTo.compareTo(latest.dateTo);
+      if (endCmp > 0 ||
+          (endCmp == 0 && candidate.dateFrom.isAfter(latest.dateFrom))) {
+        latest = candidate;
+      }
+    }
+    return latest;
   }
 }

@@ -8,6 +8,7 @@ import 'package:health_samsung_scan/domain/ports/imported_health_record_store.da
 import 'package:health_samsung_scan/domain/ports/samsung_csv_metric_parser.dart';
 import 'package:health_samsung_scan/domain/ports/samsung_export_archive_reader.dart';
 import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/heart_rate_binning_json_parser.dart';
+import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/stress_binning_json_parser.dart';
 
 class ImportExportResult {
   const ImportExportResult({
@@ -30,6 +31,7 @@ class ImportSamsungExportUseCase {
     required this._bundleBuilder,
     required this._importedRecordStore,
     this._binningJsonParser = const HeartRateBinningJsonParser(),
+    this._stressBinningJsonParser = const StressBinningJsonParser(),
   }) : _parsers = List<SamsungCsvMetricParser>.unmodifiable(parsers);
 
   final SamsungExportArchiveReader _archiveReader;
@@ -39,6 +41,7 @@ class ImportSamsungExportUseCase {
   final ReportBundleBuilder _bundleBuilder;
   final ImportedHealthRecordStore _importedRecordStore;
   final HeartRateBinningJsonParser _binningJsonParser;
+  final StressBinningJsonParser _stressBinningJsonParser;
 
   Future<ImportExportResult> execute(List<ExportInputFile> inputFiles) async {
     if (inputFiles.isEmpty) {
@@ -81,16 +84,27 @@ class ImportSamsungExportUseCase {
 
   List<HealthRecord> _parseRawFile(ExportRawFile rawFile) {
     if (rawFile.fileName.toLowerCase().endsWith('.json')) {
-      if (!_binningJsonParser.canParse(
+      final collectedJson = <HealthRecord>[];
+      if (_binningJsonParser.canParse(
         rawFile.fileName,
         content: rawFile.content,
       )) {
-        return const <HealthRecord>[];
+        collectedJson.addAll(
+          _binningJsonParser.parse(rawFile.content, fileName: rawFile.fileName),
+        );
       }
-      return _binningJsonParser.parse(
-        rawFile.content,
-        fileName: rawFile.fileName,
-      );
+      if (_stressBinningJsonParser.canParse(
+        rawFile.fileName,
+        content: rawFile.content,
+      )) {
+        collectedJson.addAll(
+          _stressBinningJsonParser.parse(
+            rawFile.content,
+            fileName: rawFile.fileName,
+          ),
+        );
+      }
+      return collectedJson;
     }
 
     final matchingParsers = _parsers

@@ -13,6 +13,7 @@ enum HealthMetricType {
     defaultUnit: '%',
   ),
   weight(key: 'weight', displayLabel: 'Peso', defaultUnit: 'kg'),
+  height(key: 'height', displayLabel: 'Altura', defaultUnit: 'm'),
   bodyFat(key: 'body_fat', displayLabel: 'Gordura Corporal', defaultUnit: '%'),
   calories(key: 'calories', displayLabel: 'Calorias', defaultUnit: 'kcal'),
   bloodPressureSystolic(

@@ -25,6 +25,7 @@ import 'package:health_samsung_scan/infrastructure/google_drive/google_sign_in_a
 import 'package:health_samsung_scan/infrastructure/health_connect/health_connect_data_source.dart';
 import 'package:health_samsung_scan/infrastructure/health_connect/health_connect_permission_gateway.dart';
 import 'package:health_samsung_scan/infrastructure/samsung_export/in_memory_imported_record_store.dart';
+import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/body_metrics_csv_parser.dart';
 import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/exercise_csv_parser.dart';
 import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/heart_rate_csv_parser.dart';
 import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/pedometer_csv_parser.dart';
@@ -100,6 +101,7 @@ class AppDependencies {
         PedometerCsvParser(),
         SleepCsvParser(),
         StressCsvParser(),
+        BodyMetricsCsvParser(),
         ExerciseCsvParser(),
         Spo2CsvParser(),
       ],

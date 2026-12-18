@@ -154,14 +154,14 @@ class _CollapsibleStorageReference extends StatelessWidget {
             _StoragePathItem(
               title: '2. Sincronização automática (Health Connect)',
               pathText: 'Samsung Health → Configurações → Health Connect',
-              note: 'Sincroniza passos, FC, sono, treinos, SpO2 e peso em 2º plano.',
+              note: 'Sincroniza passos, FC, sono, treinos, SpO2, peso e altura em 2º plano.',
             ),
             Divider(height: 18),
             _StoragePathItem(
               title: '3. Exportação manual completa',
               pathText:
                   'Downloads/Samsung Health/samsunghealth_<usuario>_<data>/',
-              note: 'Gera CSVs + JSONs sob demanda com estresse e histórico.',
+              note: 'Gera CSVs + JSONs sob demanda com estresse, peso e altura (incluindo binning_data.json).',
             ),
           ],
         ),

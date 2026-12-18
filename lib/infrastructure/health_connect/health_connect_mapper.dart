@@ -18,6 +18,7 @@ class HealthConnectMapper {
       HealthDataType.BLOOD_OXYGEN,
     ],
     HealthMetricType.weight: <HealthDataType>[HealthDataType.WEIGHT],
+    HealthMetricType.height: <HealthDataType>[HealthDataType.HEIGHT],
     HealthMetricType.bodyFat: <HealthDataType>[
       HealthDataType.BODY_FAT_PERCENTAGE,
     ],
@@ -100,6 +101,7 @@ class HealthConnectMapper {
       HealthDataType.WORKOUT => HealthMetricType.exercise,
       HealthDataType.BLOOD_OXYGEN => HealthMetricType.oxygenSaturation,
       HealthDataType.WEIGHT => HealthMetricType.weight,
+      HealthDataType.HEIGHT => HealthMetricType.height,
       HealthDataType.BODY_FAT_PERCENTAGE => HealthMetricType.bodyFat,
       HealthDataType.TOTAL_CALORIES_BURNED ||
       HealthDataType.ACTIVE_ENERGY_BURNED => HealthMetricType.calories,
@@ -152,9 +154,24 @@ class HealthConnectMapper {
     }
 
     if (value is NumericHealthValue) {
-      final numericValue = value.numericValue.toDouble();
-      if (metric == HealthMetricType.heartRate && numericValue <= 0) {
+      var numericValue = value.numericValue.toDouble();
+      if (!numericValue.isFinite) {
         return null;
+      }
+      if (metric == HealthMetricType.heartRate ||
+          metric == HealthMetricType.weight ||
+          metric == HealthMetricType.bodyFat) {
+        if (numericValue <= 0) {
+          return null;
+        }
+      }
+      if (metric == HealthMetricType.height) {
+        if (numericValue <= 0) {
+          return null;
+        }
+        if (numericValue > 3.0) {
+          numericValue = numericValue / 100.0;
+        }
       }
       return (
         numericValue,
