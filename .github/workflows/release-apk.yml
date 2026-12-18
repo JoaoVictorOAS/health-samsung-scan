@@ -127,13 +127,37 @@ jobs:
           }
           EOF
 
+      - name: Prepare Android release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "Missing required Android signing secrets in GitHub Actions." >&2
+            exit 1
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+
       - name: Build Android release APKs
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           fi
           flutter build apk --release --split-per-abi
           flutter build apk --release
+
+      - name: Cleanup Android release keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
 
       - name: Package release assets
         env:
@@ -161,10 +185,21 @@ jobs:
           APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
           APK_SHA1="indisponível"
           if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
-            RAW_SHA1=$("$APKSIGNER" verify --print-certs "dist/health-samsung-scan-${RELEASE_TAG}-arm64.apk" 2>/dev/null | awk '/SHA-1 digest:/ {print toupper($NF); exit}' || true)
-            if [ -n "$RAW_SHA1" ]; then
-              APK_SHA1=$(printf '%s' "$RAW_SHA1" | sed 's/../&:/g; s/:$//')
-            fi
+            for apk in dist/*.apk; do
+              RAW_SHA1=$("$APKSIGNER" verify --print-certs "$apk" 2>/dev/null | awk '/SHA-1 digest:/ {print toupper($NF); exit}' || true)
+              if [ -z "$RAW_SHA1" ]; then
+                echo "Failed to read SHA-1 certificate digest from $apk" >&2
+                exit 1
+              fi
+              FMT_SHA1=$(printf '%s' "$RAW_SHA1" | sed 's/../&:/g; s/:$//')
+              echo "Verified $apk SHA-1: $FMT_SHA1"
+              if [ "$APK_SHA1" = "indisponível" ]; then
+                APK_SHA1="$FMT_SHA1"
+              elif [ "$APK_SHA1" != "$FMT_SHA1" ]; then
+                echo "Mismatched signing certificate on $apk ($FMT_SHA1 != $APK_SHA1)" >&2
+                exit 1
+              fi
+            done
           fi
           NOTES=$(cat <<'EOF'
           ## Health Samsung Scan
@@ -174,16 +209,20 @@ jobs:
           - **`armeabi-v7a.apk`** (~17 MB): aparelhos Android 32-bit mais antigos.
           - **`universal.apk`** (~53 MB): compatível com todas as arquiteturas.
 
-          ### Instalação no Android
-          1. Baixe o APK no celular.
-          2. Permita **Instalar apps desconhecidos** para o navegador ou gerenciador de arquivos quando solicitado.
-          3. Abra o arquivo APK para concluir a instalação.
+          ### Instalação e atualização no Android
+          - Esta release usa **assinatura fixa de produção** armazenada em segredos criptografados do GitHub Actions.
+          - **Se você veio da `v1.0.0` ou `v1.1.0`:** desinstale a versão antiga **uma única vez** antes de instalar esta release. A partir da `v1.2.0`, todas as atualizações instalarão diretamente por cima mantendo seus dados (mantenha sempre a mesma variante, ex.: `arm64.apk`, para preservar a sequência de `versionCode`).
+          - Permita **Instalar apps desconhecidos** para o navegador ou gerenciador de arquivos quando solicitado.
 
-          ### Assinatura e Google Drive OAuth (Android)
+          ### Assinatura fixa e Google Drive OAuth (Android)
           - **Package:** `com.joaovictoroas.health_samsung_scan`
-          - **SHA-1 público deste build:** `__APK_SHA1__`
+          - **SHA-1 público fixo:** `__APK_SHA1__`
 
-          > **Nota:** Esta build de teste utiliza assinatura debug padrão do Flutter para facilitar o sideloading. Caso configure um OAuth Client Android no Google Cloud Console para autorizar este APK com o Google Drive, utilize o package e o SHA-1 público acima (nenhuma chave é necessária em `.env`).
+          Para resolver `UNREGISTERED_ON_API_CONSOLE` ao conectar com o Google Drive:
+          1. No Google Cloud Console, ative a **Google Drive API**.
+          2. Configure a **Tela de consentimento OAuth** (adicione seu e-mail em **Test users** enquanto estiver em modo de teste).
+          3. Em **Credenciais → Criar credenciais → ID do cliente OAuth → Android**, informe o package `com.joaovictoroas.health_samsung_scan` e o SHA-1 fixo acima.
+          4. Nenhuma chave precisa ser colocada em `.env` ou no repositório.
 
           ### Integridade
           Verifique os hashes SHA-256 em `SHA256SUMS.txt`.
