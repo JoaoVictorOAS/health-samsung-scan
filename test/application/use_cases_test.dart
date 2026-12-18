@@ -90,6 +90,11 @@ class _MemoryHistoryStore implements SyncHistoryStore {
 class _FakeAuthenticator implements CloudAuthenticator {
   bool failBackground = false;
   bool? lastInteractiveFlag;
+  bool drivePermission = true;
+  int interactivePrompts = 0;
+  String tokenToReturn = 'fake-token';
+  String refreshedToken = 'refreshed-token';
+  final List<String> invalidatedTokens = <String>[];
 
   @override
   Future<String> getAccessToken({required bool interactive}) async {
@@ -97,20 +102,47 @@ class _FakeAuthenticator implements CloudAuthenticator {
     if (failBackground && !interactive) {
       throw const CloudAuthException('Sessão expirada em segundo plano.');
     }
-    return 'fake-token';
+    if (interactive) {
+      interactivePrompts++;
+      if (invalidatedTokens.isNotEmpty) {
+        return refreshedToken;
+      }
+    }
+    return tokenToReturn;
   }
 
   @override
-  Future<CloudAccount?> getCurrentAccount() async =>
-      const CloudAccount(email: 'user@example.com');
+  Future<CloudAccount?> getCurrentAccount() async => CloudAccount(
+    email: 'user@example.com',
+    hasDrivePermission: drivePermission,
+  );
+
+  @override
+  Future<bool> hasDriveWritePermission() async => drivePermission;
+
+  @override
+  Future<void> invalidateAccessToken(String accessToken) async {
+    invalidatedTokens.add(accessToken);
+  }
+
+  @override
+  Future<CloudAccount> requestDrivePermissions() async {
+    drivePermission = true;
+    return const CloudAccount(
+      email: 'user@example.com',
+      hasDrivePermission: true,
+    );
+  }
 
   @override
   Future<CloudAccount> signIn() async =>
-      const CloudAccount(email: 'user@example.com');
+      const CloudAccount(email: 'user@example.com', hasDrivePermission: true);
 
   @override
-  Future<CloudAccount?> signInSilently() async =>
-      const CloudAccount(email: 'user@example.com');
+  Future<CloudAccount?> signInSilently() async => CloudAccount(
+    email: 'user@example.com',
+    hasDrivePermission: drivePermission,
+  );
 
   @override
   Future<void> signOut() async {}
@@ -119,12 +151,18 @@ class _FakeAuthenticator implements CloudAuthenticator {
 class _FakeUploader implements CloudUploader {
   final List<String> uploadedFileNames = <String>[];
   String? ensuredFolder;
+  bool failAuthOnce = false;
+  bool alwaysFailAuth = false;
 
   @override
   Future<String> ensureFolder(
     String folderName, {
     required String accessToken,
   }) async {
+    if (alwaysFailAuth || failAuthOnce) {
+      failAuthOnce = false;
+      throw const CloudAuthException('Token revogado.');
+    }
     ensuredFolder = folderName;
     return 'folder-123';
   }
@@ -347,4 +385,62 @@ void main() {
       expect(scheduler.cancelCalls, 1);
     },
   );
+
+  test('SyncHealthToCloudUseCase invalidates expired token and retries interactively once', () async {
+    final now = DateTime.utc(2026, 12, 18, 12);
+    final configStore = _MemoryConfigStore();
+    final historyStore = _MemoryHistoryStore();
+    final authenticator = _FakeAuthenticator()..tokenToReturn = 'expired-tok';
+    final uploader = _FakeUploader()..failAuthOnce = true;
+
+    final collectUseCase = CollectHealthDataUseCase(
+      sources: <HealthDataSource>[
+        _StubHealthSource(
+          sourceType: HealthDataSourceType.healthConnect,
+          records: <HealthRecord>[
+            HealthRecord(
+              id: 's1',
+              metricType: HealthMetricType.steps,
+              value: 1500,
+              unit: 'count',
+              startTime: now.subtract(const Duration(hours: 1)),
+              endTime: now,
+              source: HealthDataSourceType.healthConnect,
+            ),
+          ],
+        ),
+      ],
+      deduplicator: const HealthRecordDeduplicator(),
+      bundleBuilder: bundleBuilder,
+    );
+
+    final syncUseCase = SyncHealthToCloudUseCase(
+      configStore: configStore,
+      historyStore: historyStore,
+      collectUseCase: collectUseCase,
+      bundleBuilder: bundleBuilder,
+      authenticator: authenticator,
+      uploader: uploader,
+    );
+
+    final recoveredRun = await syncUseCase.execute(
+      trigger: 'manual',
+      isBackground: false,
+    );
+    expect(recoveredRun.status, SyncRunStatus.success);
+    expect(authenticator.invalidatedTokens, <String>['expired-tok']);
+    expect(authenticator.interactivePrompts, 2);
+
+    uploader.alwaysFailAuth = true;
+    authenticator.invalidatedTokens.clear();
+    authenticator.interactivePrompts = 0;
+
+    final bgRun = await syncUseCase.execute(
+      trigger: 'background',
+      isBackground: true,
+    );
+    expect(bgRun.status, SyncRunStatus.failed);
+    expect(authenticator.invalidatedTokens, <String>['expired-tok']);
+    expect(authenticator.interactivePrompts, 0);
+  });
 }

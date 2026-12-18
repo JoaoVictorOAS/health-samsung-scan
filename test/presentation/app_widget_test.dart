@@ -129,24 +129,62 @@ class _FakeHistoryStore implements SyncHistoryStore {
 }
 
 class _FakeCloudAuthenticator implements CloudAuthenticator {
+  _FakeCloudAuthenticator({
+    CloudAccount? initialAccount = const CloudAccount(
+      email: 'joao@example.com',
+      displayName: 'Joao',
+    ),
+  }) : _account = initialAccount;
+
+  CloudAccount? _account;
+
   @override
   Future<String> getAccessToken({required bool interactive}) async =>
       'mock-access-token';
 
   @override
-  Future<CloudAccount?> getCurrentAccount() async =>
-      const CloudAccount(email: 'joao@example.com', displayName: 'Joao');
+  Future<CloudAccount?> getCurrentAccount() async => _account;
 
   @override
-  Future<CloudAccount> signIn() async =>
-      const CloudAccount(email: 'joao@example.com', displayName: 'Joao');
+  Future<bool> hasDriveWritePermission() async =>
+      _account?.hasDrivePermission ?? false;
 
   @override
-  Future<CloudAccount?> signInSilently() async =>
-      const CloudAccount(email: 'joao@example.com', displayName: 'Joao');
+  Future<void> invalidateAccessToken(String accessToken) async {
+    _account = _account?.copyWith(hasDrivePermission: false);
+  }
 
   @override
-  Future<void> signOut() async {}
+  Future<CloudAccount> requestDrivePermissions() async {
+    final next =
+        (_account ??
+                const CloudAccount(
+                  email: 'joao@example.com',
+                  displayName: 'Joao',
+                ))
+            .copyWith(hasDrivePermission: true);
+    _account = next;
+    return next;
+  }
+
+  @override
+  Future<CloudAccount> signIn() async {
+    const connected = CloudAccount(
+      email: 'joao@example.com',
+      displayName: 'Joao',
+      hasDrivePermission: true,
+    );
+    _account = connected;
+    return connected;
+  }
+
+  @override
+  Future<CloudAccount?> signInSilently() async => _account;
+
+  @override
+  Future<void> signOut() async {
+    _account = null;
+  }
 }
 
 class _FakeCloudUploader implements CloudUploader {
@@ -182,11 +220,14 @@ class _FakeScheduler implements BackgroundSyncScheduler {
   }
 }
 
-AppDependencies _buildTestDependencies(_FakeScheduler scheduler) {
+AppDependencies _buildTestDependencies(
+  _FakeScheduler scheduler, {
+  CloudAuthenticator? cloudAuthenticator,
+}) {
   final importedStore = InMemoryImportedRecordStore();
   final configStore = _FakeConfigStore();
   final historyStore = _FakeHistoryStore();
-  final authenticator = _FakeCloudAuthenticator();
+  final authenticator = cloudAuthenticator ?? _FakeCloudAuthenticator();
   final uploader = _FakeCloudUploader();
   final bundleBuilder = ReportBundleBuilder(
     serializers: const <ReportSerializer>[
@@ -362,6 +403,8 @@ void main() {
           ),
         ),
       );
+      await tester.ensureVisible(autoSwitch);
+      await tester.pumpAndSettle();
       await tester.tap(autoSwitch);
       await tester.pumpAndSettle();
       expect(scheduler.scheduled, isTrue);
@@ -389,4 +432,163 @@ void main() {
     expect(find.text('72 bpm'), findsOneWidget);
     expect(find.byType(ActivityProgressRing), findsOneWidget);
   });
+
+  testWidgets(
+    'Connect with Google and disconnect flow shows Drive permission status',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(780, 1688);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.reset);
+
+      final scheduler = _FakeScheduler();
+      final dependencies = _buildTestDependencies(
+        scheduler,
+        cloudAuthenticator: _FakeCloudAuthenticator(initialAccount: null),
+      );
+
+      await tester.pumpWidget(
+        HealthSamsungScanApp(
+          dependencies: dependencies,
+          themeMode: ThemeMode.light,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final dashboardConnectPill = find.descendant(
+        of: find.byType(DashboardPage),
+        matching: find.text('Conectar com Google'),
+      );
+      expect(dashboardConnectPill, findsOneWidget);
+
+      await tester.tap(dashboardConnectPill);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byType(AutomationPage),
+          matching: find.text('Desconectado'),
+        ),
+        findsOneWidget,
+      );
+
+      final connectButton = find.descendant(
+        of: find.byType(AutomationPage),
+        matching: find.text('Conectar com Google'),
+      );
+      await tester.ensureVisible(connectButton);
+      await tester.pumpAndSettle();
+      await tester.tap(connectButton);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byType(AutomationPage),
+          matching: find.text('Autorizado'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Permissão para criar e salvar arquivos no Drive concedida'),
+        findsOneWidget,
+      );
+
+      final disconnectButton = find.descendant(
+        of: find.byType(AutomationPage),
+        matching: find.text('Desconectar'),
+      );
+      await tester.ensureVisible(disconnectButton);
+      await tester.pumpAndSettle();
+      await tester.tap(disconnectButton);
+      await tester.pumpAndSettle();
+
+      final automationScrollable = find.descendant(
+        of: find.byType(AutomationPage),
+        matching: find.byWidgetPredicate(
+          (Widget widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        ),
+      );
+      final disconnectedBadge = find.descendant(
+        of: find.byType(AutomationPage),
+        matching: find.text('Desconectado'),
+      );
+      await tester.scrollUntilVisible(
+        disconnectedBadge,
+        -200,
+        scrollable: automationScrollable,
+      );
+      expect(disconnectedBadge, findsOneWidget);
+
+      final pendingScheduleWarning = find.textContaining(
+        'Conecte sua conta Google e autorize o Drive',
+      );
+      await tester.scrollUntilVisible(
+        pendingScheduleWarning,
+        200,
+        scrollable: automationScrollable,
+      );
+      expect(pendingScheduleWarning, findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Pending Drive permission shows Authorize Drive controls and grants permission',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(780, 1688);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.reset);
+
+      final scheduler = _FakeScheduler();
+      final dependencies = _buildTestDependencies(
+        scheduler,
+        cloudAuthenticator: _FakeCloudAuthenticator(
+          initialAccount: const CloudAccount(
+            email: 'joao@example.com',
+            displayName: 'Joao',
+            hasDrivePermission: false,
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(
+        HealthSamsungScanApp(
+          dependencies: dependencies,
+          themeMode: ThemeMode.light,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byType(DashboardPage),
+          matching: find.text('Autorizar Drive'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Automação'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Permissão pendente'), findsOneWidget);
+      expect(
+        find.text('Permissão para salvar arquivos no Drive pendente'),
+        findsOneWidget,
+      );
+
+      final authorizeButton = find.descendant(
+        of: find.byType(AutomationPage),
+        matching: find.text('Autorizar salvar no Drive'),
+      );
+      await tester.ensureVisible(authorizeButton);
+      await tester.tap(authorizeButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Autorizado'), findsOneWidget);
+      expect(
+        find.text('Permissão para criar e salvar arquivos no Drive concedida'),
+        findsOneWidget,
+      );
+    },
+  );
 }

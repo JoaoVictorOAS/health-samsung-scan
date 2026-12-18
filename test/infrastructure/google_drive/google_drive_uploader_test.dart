@@ -131,10 +131,51 @@ void main() {
   );
 
   test(
-    'GoogleDriveUploader wraps API failures in CloudUploadException',
+    'GoogleDriveUploader throws CloudAuthException on 401 and 403 responses',
+    () async {
+      final mock401 = MockClient((http.Request request) async {
+        return http.Response('Unauthorized', 401);
+      });
+
+      final uploader401 = GoogleDriveUploader(
+        clientFactory: (String token) =>
+            BearerAuthHttpClient(accessToken: token, innerClient: mock401),
+      );
+
+      await expectLater(
+        uploader401.ensureFolder('Scans', accessToken: 'expired'),
+        throwsA(isA<CloudAuthException>()),
+      );
+
+      final mock403 = MockClient((http.Request request) async {
+        return http.Response('Forbidden', 403);
+      });
+
+      final uploader403 = GoogleDriveUploader(
+        clientFactory: (String token) =>
+            BearerAuthHttpClient(accessToken: token, innerClient: mock403),
+      );
+
+      await expectLater(
+        uploader403.uploadFile(
+          folderId: 'folder-1',
+          report: SerializedReport(
+            fileName: 'report.json',
+            mimeType: 'application/json',
+            bytes: Uint8List.fromList(utf8.encode('{}')),
+          ),
+          accessToken: 'revoked',
+        ),
+        throwsA(isA<CloudAuthException>()),
+      );
+    },
+  );
+
+  test(
+    'GoogleDriveUploader wraps non-auth API failures in CloudUploadException',
     () async {
       final mock = MockClient((http.Request request) async {
-        return http.Response('Unauthorized', 401);
+        return http.Response('Internal Server Error', 500);
       });
 
       final uploader = GoogleDriveUploader(
@@ -143,7 +184,7 @@ void main() {
       );
 
       await expectLater(
-        uploader.ensureFolder('Scans', accessToken: 'expired'),
+        uploader.ensureFolder('Scans', accessToken: 'valid-token'),
         throwsA(isA<CloudUploadException>()),
       );
     },
