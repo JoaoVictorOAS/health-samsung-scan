@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Monochrome inner echo arc -->
+    <path
+        android:pathData="M54.0,34.8 C43.4,34.8 34.8,43.4 34.8,54.0 C34.8,64.6 43.4,73.2 54.0,73.2 C63.28,73.2 70.96,66.48 72.88,57.2"
+        android:strokeColor="#99FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.0" />
+    <!-- Primary Void bold open arc -->
+    <path
+        android:pathData="M54.0,31.6 C41.63,31.6 31.6,41.63 31.6,54.0 C31.6,66.37 41.63,76.4 54.0,76.4 C64.56,76.4 73.39,69.04 75.89,59.12"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="5.2" />
+    <!-- Kinetic upper-right dots -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M76.35,50.59 A1.85,1.85 0 1,0 76.35,54.29 A1.85,1.85 0 1,0 76.35,50.59 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M74.77,43.76 A1.85,1.85 0 1,0 74.77,47.46 A1.85,1.85 0 1,0 74.77,43.76 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M71.16,37.75 A1.85,1.85 0 1,0 71.16,41.45 A1.85,1.85 0 1,0 71.16,37.75 Z" />
+    <!-- Orbital pulse dot (no colored halo in monochrome theme) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M64.52,31.62 A2.6,2.6 0 1,0 64.52,36.82 A2.6,2.6 0 1,0 64.52,31.62 Z" />
+    <!-- Centered biometric ECG waveform -->
+    <path
+        android:pathData="M41.0,54.8 L47.2,54.8 L50.2,46.8 L54.6,62.4 L58.0,50.8 L60.6,54.8 L67.0,54.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.8" />
+</vector>
