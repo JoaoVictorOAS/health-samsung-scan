@@ -100,10 +100,20 @@ class _StatusPillsRow extends StatelessWidget {
       HealthConnectAvailability.unavailable => 'Somente CSV/ZIP',
     };
 
-    final driveConnected = controller.cloudAccount != null;
-    final driveText = driveConnected
-        ? 'Drive: ${controller.config.driveFolderName}'
-        : 'Conectar Drive';
+    final account = controller.cloudAccount;
+    final driveConnected = controller.hasDriveWritePermission;
+    final String driveText;
+    final VoidCallback? driveTap;
+    if (account == null) {
+      driveText = 'Conectar com Google';
+      driveTap = onOpenAutomation;
+    } else if (!account.hasDrivePermission) {
+      driveText = 'Autorizar Drive';
+      driveTap = controller.requestDrivePermissions;
+    } else {
+      driveText = 'Drive: ${controller.config.driveFolderName}';
+      driveTap = onOpenAutomation;
+    }
 
     return Wrap(
       spacing: 8,
@@ -119,7 +129,7 @@ class _StatusPillsRow extends StatelessWidget {
           label: driveText,
           isActive: driveConnected,
           activeColor: tokens.accent,
-          onTap: onOpenAutomation,
+          onTap: driveTap,
         ),
         if (controller.importedRecordCount > 0)
           StatusDotPill(

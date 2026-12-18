@@ -67,6 +67,8 @@ class DashboardController extends ChangeNotifier {
       _healthConnectAvailability;
   bool get hasHealthPermissions => _hasHealthPermissions;
   CloudAccount? get cloudAccount => _cloudAccount;
+  bool get hasDriveWritePermission =>
+      _cloudAccount?.hasDrivePermission ?? false;
   SyncConfiguration get config => _config;
   HealthReportBundle? get latestBundle => _latestBundle;
   ImportExportResult? get lastImportResult => _lastImportResult;
@@ -235,7 +237,24 @@ class DashboardController extends ChangeNotifier {
     try {
       _cloudAccount = await _authenticator.signIn();
       _statusMessage =
-          'Google Drive conectado como ${_cloudAccount!.preferredLabel}.';
+          'Conectado como ${_cloudAccount!.preferredLabel} com permissão para salvar no Google Drive.';
+    } on AppException catch (error) {
+      _errorMessage = error.message;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> requestDrivePermissions() async {
+    _isLoading = true;
+    _clearFeedback();
+    notifyListeners();
+
+    try {
+      _cloudAccount = await _authenticator.requestDrivePermissions();
+      _statusMessage =
+          'Permissão para salvar arquivos no Google Drive concedida (${_cloudAccount!.preferredLabel}).';
     } on AppException catch (error) {
       _errorMessage = error.message;
     } finally {
@@ -278,7 +297,7 @@ class DashboardController extends ChangeNotifier {
       );
       _config = await _configStore.load();
       _history = await _historyStore.loadHistory();
-      _cloudAccount = await _authenticator.getCurrentAccount() ?? _cloudAccount;
+      _cloudAccount = await _authenticator.getCurrentAccount();
 
       if (result.status == SyncRunStatus.failed) {
         _errorMessage = result.message;

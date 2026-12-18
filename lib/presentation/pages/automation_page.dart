@@ -71,6 +71,7 @@ class _AutomationPageState extends State<AutomationPage> {
         const SizedBox(height: 12),
         _ScheduleSurface(
           config: config,
+          hasDrivePermission: controller.hasDriveWritePermission,
           onToggleAutoSync: (enabled) => controller.updateConfiguration(
             config.copyWith(autoSyncEnabled: enabled),
           ),
@@ -172,7 +173,7 @@ class _PipelineStripSurface extends StatelessWidget {
           _PipelineNode(
             icon: Icons.cloud_done_outlined,
             label: config.driveFolderName,
-            active: controller.cloudAccount != null,
+            active: controller.hasDriveWritePermission,
             color: tokens.accent,
           ),
         ],
@@ -229,43 +230,145 @@ class _GoogleAccountSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = AppTelemetryColors.of(context);
     final account = controller.cloudAccount;
+    final hasDrivePermission = account?.hasDrivePermission ?? false;
+
+    final String badgeLabel;
+    final Color badgeColor;
+    if (account == null) {
+      badgeLabel = 'Desconectado';
+      badgeColor = tokens.textSecondary;
+    } else if (hasDrivePermission) {
+      badgeLabel = 'Autorizado';
+      badgeColor = tokens.activity;
+    } else {
+      badgeLabel = 'Permissão pendente';
+      badgeColor = tokens.stress;
+    }
 
     return TelemetrySurface(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  'Conta Google e Google Drive',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: badgeColor.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: badgeColor.withValues(alpha: 0.35)),
+                ),
+                child: Text(
+                  badgeLabel,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: badgeColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
           Text(
-            'Conta Google Drive',
+            account != null ? account.preferredLabel : 'Conecte sua conta Google para autorizar o salvamento de relatórios no Drive.',
             style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: tokens.textPrimary,
+              fontSize: 13,
+              fontWeight: account != null ? FontWeight.w600 : FontWeight.w400,
+              color: account != null
+                  ? tokens.textPrimary
+                  : tokens.textSecondary,
             ),
           ),
-          const SizedBox(height: 6),
+          if (account != null) ...<Widget>[
+            const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Icon(
+                  hasDrivePermission
+                      ? Icons.check_circle_outline_rounded
+                      : Icons.warning_amber_rounded,
+                  size: 16,
+                  color: hasDrivePermission ? tokens.activity : tokens.stress,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    hasDrivePermission
+                        ? 'Permissão para criar e salvar arquivos no Drive concedida'
+                        : 'Permissão para salvar arquivos no Drive pendente',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: hasDrivePermission
+                          ? tokens.activity
+                          : tokens.stress,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 8),
           Text(
-            account != null
-                ? account.preferredLabel
-                : 'Conecte sua conta Google para automatizar o envio.',
-            style: TextStyle(fontSize: 13, color: tokens.textSecondary),
+            'Escopo mínimo (drive.file): o app acessa apenas as pastas e relatórios criados por ele.',
+            style: TextStyle(fontSize: 12, color: tokens.textSecondary),
           ),
           const SizedBox(height: 12),
-          if (account == null)
-            FilledButton.icon(
-              onPressed: controller.isLoading
-                  ? null
-                  : controller.connectGoogleDrive,
-              icon: const Icon(Icons.login_rounded, size: 18),
-              label: const Text('Conectar Google Drive'),
-            )
-          else
-            OutlinedButton.icon(
-              onPressed: controller.isLoading
-                  ? null
-                  : controller.disconnectGoogleDrive,
-              icon: const Icon(Icons.logout_rounded, size: 18),
-              label: const Text('Desconectar'),
-            ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: <Widget>[
+              if (account == null)
+                FilledButton.icon(
+                  onPressed: controller.isLoading
+                      ? null
+                      : controller.connectGoogleDrive,
+                  icon: const Icon(Icons.login_rounded, size: 18),
+                  label: const Text('Conectar com Google'),
+                )
+              else ...<Widget>[
+                if (!hasDrivePermission)
+                  FilledButton.icon(
+                    onPressed: controller.isLoading
+                        ? null
+                        : controller.requestDrivePermissions,
+                    icon: const Icon(Icons.verified_user_outlined, size: 18),
+                    label: const Text('Autorizar salvar no Drive'),
+                  )
+                else
+                  FilledButton.tonalIcon(
+                    onPressed: controller.isLoading
+                        ? null
+                        : controller.requestDrivePermissions,
+                    icon: const Icon(Icons.verified_user_outlined, size: 18),
+                    label: const Text('Verificar permissão'),
+                  ),
+                OutlinedButton.icon(
+                  onPressed: controller.isLoading
+                      ? null
+                      : controller.disconnectGoogleDrive,
+                  icon: const Icon(Icons.logout_rounded, size: 18),
+                  label: const Text('Desconectar'),
+                ),
+              ],
+            ],
+          ),
         ],
       ),
     );
@@ -346,6 +449,7 @@ class _DriveDestinationSurface extends StatelessWidget {
 class _ScheduleSurface extends StatelessWidget {
   const _ScheduleSurface({
     required this.config,
+    required this.hasDrivePermission,
     required this.onToggleAutoSync,
     required this.onIntervalChanged,
     required this.onLookbackChanged,
@@ -353,6 +457,7 @@ class _ScheduleSurface extends StatelessWidget {
   });
 
   final SyncConfiguration config;
+  final bool hasDrivePermission;
   final ValueChanged<bool> onToggleAutoSync;
   final ValueChanged<int> onIntervalChanged;
   final ValueChanged<int> onLookbackChanged;
@@ -380,6 +485,19 @@ class _ScheduleSurface extends StatelessWidget {
             value: config.autoSyncEnabled,
             onChanged: onToggleAutoSync,
           ),
+          if (!hasDrivePermission) ...<Widget>[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(
+                'Conecte sua conta Google e autorize o Drive acima para habilitar envios automáticos.',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: tokens.stress,
+                ),
+              ),
+            ),
+          ],
           const Divider(),
           const SizedBox(height: 12),
           Text(
