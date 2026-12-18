@@ -7,6 +7,7 @@ import 'package:health_samsung_scan/domain/exceptions/app_exception.dart';
 import 'package:health_samsung_scan/domain/ports/imported_health_record_store.dart';
 import 'package:health_samsung_scan/domain/ports/samsung_csv_metric_parser.dart';
 import 'package:health_samsung_scan/domain/ports/samsung_export_archive_reader.dart';
+import 'package:health_samsung_scan/infrastructure/samsung_export/parsers/heart_rate_binning_json_parser.dart';
 
 class ImportExportResult {
   const ImportExportResult({
@@ -28,6 +29,7 @@ class ImportSamsungExportUseCase {
     required this._deduplicator,
     required this._bundleBuilder,
     required this._importedRecordStore,
+    this._binningJsonParser = const HeartRateBinningJsonParser(),
   }) : _parsers = List<SamsungCsvMetricParser>.unmodifiable(parsers);
 
   final SamsungExportArchiveReader _archiveReader;
@@ -36,6 +38,7 @@ class ImportSamsungExportUseCase {
   final HealthRecordDeduplicator _deduplicator;
   final ReportBundleBuilder _bundleBuilder;
   final ImportedHealthRecordStore _importedRecordStore;
+  final HeartRateBinningJsonParser _binningJsonParser;
 
   Future<ImportExportResult> execute(List<ExportInputFile> inputFiles) async {
     if (inputFiles.isEmpty) {
@@ -50,30 +53,9 @@ class ImportSamsungExportUseCase {
     final skippedFiles = <String>[];
 
     for (final rawFile in rawFiles) {
-      final matchingParsers = _parsers
-          .where((parser) => parser.canParse(rawFile.fileName))
-          .toList();
-      if (matchingParsers.isEmpty) {
-        skippedFiles.add(rawFile.fileName);
-        continue;
-      }
-
-      final rows = _tableReader.readRows(rawFile.content);
-      if (rows.isEmpty) {
-        skippedFiles.add(rawFile.fileName);
-        continue;
-      }
-
-      var fileProducedRecords = false;
-      for (final parser in matchingParsers) {
-        final records = parser.parse(rows, fileName: rawFile.fileName);
-        if (records.isNotEmpty) {
-          parsedRecords.addAll(records);
-          fileProducedRecords = true;
-        }
-      }
-
-      if (fileProducedRecords) {
+      final records = _parseRawFile(rawFile);
+      if (records.isNotEmpty) {
+        parsedRecords.addAll(records);
         parsedFiles.add(rawFile.fileName);
       } else {
         skippedFiles.add(rawFile.fileName);
@@ -95,6 +77,39 @@ class ImportSamsungExportUseCase {
       parsedFiles: List<String>.unmodifiable(parsedFiles),
       skippedFiles: List<String>.unmodifiable(skippedFiles),
     );
+  }
+
+  List<HealthRecord> _parseRawFile(ExportRawFile rawFile) {
+    if (rawFile.fileName.toLowerCase().endsWith('.json')) {
+      if (!_binningJsonParser.canParse(
+        rawFile.fileName,
+        content: rawFile.content,
+      )) {
+        return const <HealthRecord>[];
+      }
+      return _binningJsonParser.parse(
+        rawFile.content,
+        fileName: rawFile.fileName,
+      );
+    }
+
+    final matchingParsers = _parsers
+        .where((parser) => parser.canParse(rawFile.fileName))
+        .toList();
+    if (matchingParsers.isEmpty) {
+      return const <HealthRecord>[];
+    }
+
+    final rows = _tableReader.readRows(rawFile.content);
+    if (rows.isEmpty) {
+      return const <HealthRecord>[];
+    }
+
+    final collected = <HealthRecord>[];
+    for (final parser in matchingParsers) {
+      collected.addAll(parser.parse(rows, fileName: rawFile.fileName));
+    }
+    return collected;
   }
 
   (DateTime, DateTime) _computePeriodBounds(List<HealthRecord> records) {

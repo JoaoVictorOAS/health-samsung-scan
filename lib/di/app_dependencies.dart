@@ -172,7 +172,7 @@ class AppDependencies {
   static Future<List<ExportInputFile>> _defaultPickExportFiles() async {
     final picked = await FilePicker.pickFiles(
       type: FileType.custom,
-      allowedExtensions: const <String>['zip', 'csv'],
+      allowedExtensions: const <String>['zip', 'csv', 'json'],
     );
     if (picked.isEmpty) {
       return const <ExportInputFile>[];

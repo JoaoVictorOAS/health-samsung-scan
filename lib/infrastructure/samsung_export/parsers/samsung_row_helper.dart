@@ -9,7 +9,7 @@ class SamsungRowHelper {
 
   double? parseDouble(Map<String, String> row, List<String> candidateKeys) {
     for (final key in candidateKeys) {
-      final raw = row[key]?.trim();
+      final raw = _lookupValue(row, key);
       if (raw == null || raw.isEmpty) {
         continue;
       }
@@ -23,7 +23,7 @@ class SamsungRowHelper {
 
   String? firstNonEmpty(Map<String, String> row, List<String> candidateKeys) {
     for (final key in candidateKeys) {
-      final raw = row[key]?.trim();
+      final raw = _lookupValue(row, key);
       if (raw != null && raw.isNotEmpty) {
         return raw;
       }
@@ -76,7 +76,7 @@ class SamsungRowHelper {
     String fileName,
   ) {
     final metadata = <String, Object?>{'export_file': fileName};
-    final offset = row['time_offset']?.trim();
+    final offset = _lookupValue(row, 'time_offset');
     if (offset != null && offset.isNotEmpty) {
       metadata['time_offset'] = offset;
       final offsetMinutes = _timestampParser.parseTimeOffsetMinutes(offset);
@@ -87,9 +87,28 @@ class SamsungRowHelper {
     return metadata;
   }
 
+  String? _lookupValue(Map<String, String> row, String candidateKey) {
+    final exact = row[candidateKey]?.trim();
+    if (exact != null && exact.isNotEmpty) {
+      return exact;
+    }
+    final targetLower = candidateKey.toLowerCase();
+    final suffix = '.$targetLower';
+    for (final entry in row.entries) {
+      final keyLower = entry.key.trim().toLowerCase();
+      if (keyLower == targetLower || keyLower.endsWith(suffix)) {
+        final value = entry.value.trim();
+        if (value.isNotEmpty) {
+          return value;
+        }
+      }
+    }
+    return null;
+  }
+
   DateTime? _firstTimestamp(Map<String, String> row, List<String> keys) {
     for (final key in keys) {
-      final parsed = _timestampParser.parseUtc(row[key]);
+      final parsed = _timestampParser.parseUtc(_lookupValue(row, key));
       if (parsed != null) {
         return parsed;
       }

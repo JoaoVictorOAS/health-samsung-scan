@@ -21,7 +21,7 @@ class SamsungExportFileReader implements SamsungExportArchiveReader {
       final lower = file.name.toLowerCase();
       if (lower.endsWith('.zip')) {
         extracted.addAll(await readFromZipBytes(file.bytes));
-      } else if (lower.endsWith('.csv')) {
+      } else if (_isSupportedDirectFile(lower)) {
         extracted.add(
           ExportRawFile(
             fileName: file.name,
@@ -51,7 +51,7 @@ class SamsungExportFileReader implements SamsungExportArchiveReader {
         if (!_isSafeArchivePath(entry.name)) {
           continue;
         }
-        if (!entry.name.toLowerCase().endsWith('.csv')) {
+        if (!_isSupportedArchiveFile(entry.name.toLowerCase())) {
           continue;
         }
 
@@ -83,6 +83,15 @@ class SamsungExportFileReader implements SamsungExportArchiveReader {
         cause: error,
       );
     }
+  }
+
+  bool _isSupportedDirectFile(String lowerName) {
+    return lowerName.endsWith('.csv') || lowerName.endsWith('.json');
+  }
+
+  bool _isSupportedArchiveFile(String lowerName) {
+    return lowerName.endsWith('.csv') ||
+        lowerName.endsWith('.binning_data.json');
   }
 
   bool _isSafeArchivePath(String entryPath) {
