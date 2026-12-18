@@ -15,7 +15,10 @@ class HealthSummaryCalculator {
     var workoutCount = 0;
     var totalCaloriesKcal = 0.0;
     var totalDistanceMeters = 0.0;
-    final heartRates = <double>[];
+    final measuredHeartRates = <double>[];
+    final restingHeartRates = <double>[];
+    HealthRecord? latestHeartRateRecord;
+    HealthRecord? latestRestingRecord;
     final spo2Values = <double>[];
     final stressValues = <double>[];
     final counts = <HealthMetricType, int>{};
@@ -27,7 +30,20 @@ class HealthSummaryCalculator {
         case HealthMetricType.steps:
           totalSteps += record.value.round();
         case HealthMetricType.heartRate:
-          heartRates.add(record.value);
+          if (!record.value.isFinite || record.value <= 0) {
+            continue;
+          }
+          if (_isMoreRecent(record, latestHeartRateRecord)) {
+            latestHeartRateRecord = record;
+          }
+          if (record.metadata['heart_rate_kind'] == 'resting') {
+            restingHeartRates.add(record.value);
+            if (_isMoreRecent(record, latestRestingRecord)) {
+              latestRestingRecord = record;
+            }
+          } else {
+            measuredHeartRates.add(record.value);
+          }
         case HealthMetricType.sleepStage:
           totalSleepMinutes += record.value;
         case HealthMetricType.oxygenSaturation:
@@ -52,11 +68,21 @@ class HealthSummaryCalculator {
       }
     }
 
+    final primaryHeartRates = measuredHeartRates.isNotEmpty
+        ? measuredHeartRates
+        : restingHeartRates;
+    final totalHrSamples = measuredHeartRates.length + restingHeartRates.length;
+
     return HealthSummary(
       totalSteps: totalSteps,
-      averageHeartRate: _averageOrNull(heartRates),
-      minHeartRate: _minOrNull(heartRates),
-      maxHeartRate: _maxOrNull(heartRates),
+      averageHeartRate: _averageOrNull(primaryHeartRates),
+      minHeartRate: _minOrNull(primaryHeartRates),
+      maxHeartRate: _maxOrNull(primaryHeartRates),
+      latestHeartRate: latestHeartRateRecord?.value,
+      latestHeartRateAt: latestHeartRateRecord?.endTime,
+      restingHeartRate:
+          latestRestingRecord?.value ?? _averageOrNull(restingHeartRates),
+      heartRateSampleCount: totalHrSamples,
       totalSleepMinutes: totalSleepMinutes,
       averageOxygenSaturation: _averageOrNull(spo2Values),
       averageStressScore: _averageOrNull(stressValues),
@@ -67,6 +93,17 @@ class HealthSummaryCalculator {
       totalRecords: records.length,
       countsByMetric: counts,
     );
+  }
+
+  bool _isMoreRecent(HealthRecord candidate, HealthRecord? current) {
+    if (current == null) {
+      return true;
+    }
+    final endCmp = candidate.endTime.compareTo(current.endTime);
+    if (endCmp != 0) {
+      return endCmp > 0;
+    }
+    return candidate.startTime.isAfter(current.startTime);
   }
 
   double? _averageOrNull(List<double> values) {

@@ -20,18 +20,36 @@ class HealthSamsungScanApp extends StatefulWidget {
   State<HealthSamsungScanApp> createState() => _HealthSamsungScanAppState();
 }
 
-class _HealthSamsungScanAppState extends State<HealthSamsungScanApp> {
+class _HealthSamsungScanAppState extends State<HealthSamsungScanApp>
+    with WidgetsBindingObserver {
   late final DashboardController _controller;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _controller = widget.dependencies.createDashboardController();
     unawaited(_controller.initialize());
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        unawaited(_controller.refreshOnAppResume());
+        _controller.resumeLiveMonitoring();
+      case AppLifecycleState.paused:
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.hidden:
+        _controller.pauseLiveMonitoring();
+      case AppLifecycleState.detached:
+        break;
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();
   }

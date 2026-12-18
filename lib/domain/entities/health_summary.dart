@@ -15,13 +15,22 @@ class HealthSummary {
     required this.totalDistanceMeters,
     required this.totalRecords,
     required Map<HealthMetricType, int> countsByMetric,
-  }) : countsByMetric = Map<HealthMetricType, int>.unmodifiable(countsByMetric);
+    this.latestHeartRate,
+    DateTime? latestHeartRateAt,
+    this.restingHeartRate,
+    this.heartRateSampleCount = 0,
+  }) : latestHeartRateAt = latestHeartRateAt?.toUtc(),
+       countsByMetric = Map<HealthMetricType, int>.unmodifiable(countsByMetric);
 
   const HealthSummary.empty()
     : totalSteps = 0,
       averageHeartRate = null,
       minHeartRate = null,
       maxHeartRate = null,
+      latestHeartRate = null,
+      latestHeartRateAt = null,
+      restingHeartRate = null,
+      heartRateSampleCount = 0,
       totalSleepMinutes = 0,
       averageOxygenSaturation = null,
       averageStressScore = null,
@@ -36,6 +45,10 @@ class HealthSummary {
   final double? averageHeartRate;
   final double? minHeartRate;
   final double? maxHeartRate;
+  final double? latestHeartRate;
+  final DateTime? latestHeartRateAt;
+  final double? restingHeartRate;
+  final int heartRateSampleCount;
   final double totalSleepMinutes;
   final double? averageOxygenSaturation;
   final double? averageStressScore;
@@ -57,6 +70,11 @@ class HealthSummary {
       'average_heart_rate_bpm': averageHeartRate,
       'min_heart_rate_bpm': minHeartRate,
       'max_heart_rate_bpm': maxHeartRate,
+      'latest_heart_rate_bpm': latestHeartRate,
+      if (latestHeartRateAt != null)
+        'latest_heart_rate_at_utc': latestHeartRateAt!.toIso8601String(),
+      'resting_heart_rate_bpm': restingHeartRate,
+      'heart_rate_sample_count': heartRateSampleCount,
       'total_sleep_minutes': totalSleepMinutes,
       'average_spo2_percent': averageOxygenSaturation,
       'average_stress_score': averageStressScore,

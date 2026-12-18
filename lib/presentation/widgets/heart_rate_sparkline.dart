@@ -11,10 +11,59 @@ class HeartRateSparkline extends StatelessWidget {
   final List<double> samples;
   final double height;
 
+  static List<double> downsample(List<double> samples, {int maxPoints = 96}) {
+    final valid = samples
+        .where((value) => value.isFinite && value > 0)
+        .toList();
+    if (maxPoints < 2 || valid.length <= maxPoints) {
+      return valid;
+    }
+
+    final bucketCount = maxPoints ~/ 2;
+    final reduced = <double>[];
+    final bucketSize = valid.length / bucketCount;
+
+    for (var bucket = 0; bucket < bucketCount; bucket++) {
+      final start = (bucket * bucketSize).floor();
+      final end = ((bucket + 1) * bucketSize).floor().clamp(
+        start + 1,
+        valid.length,
+      );
+      if (start >= valid.length) {
+        break;
+      }
+
+      var minIndex = start;
+      var maxIndex = start;
+      for (var i = start + 1; i < end; i++) {
+        if (valid[i] < valid[minIndex]) {
+          minIndex = i;
+        }
+        if (valid[i] > valid[maxIndex]) {
+          maxIndex = i;
+        }
+      }
+
+      if (minIndex == maxIndex) {
+        reduced.add(valid[minIndex]);
+      } else if (minIndex < maxIndex) {
+        reduced
+          ..add(valid[minIndex])
+          ..add(valid[maxIndex]);
+      } else {
+        reduced
+          ..add(valid[maxIndex])
+          ..add(valid[minIndex]);
+      }
+    }
+    return reduced;
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = AppTelemetryColors.of(context);
-    if (samples.isEmpty) {
+    final displaySamples = downsample(samples);
+    if (displaySamples.isEmpty) {
       return SizedBox(
         height: height,
         child: Center(
@@ -31,7 +80,7 @@ class HeartRateSparkline extends StatelessWidget {
       width: double.infinity,
       child: CustomPaint(
         painter: _SparklinePainter(
-          samples: samples,
+          samples: displaySamples,
           lineColor: tokens.heartRate,
           gridColor: tokens.hairline,
         ),

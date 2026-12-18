@@ -46,6 +46,7 @@ class DashboardPage extends StatelessWidget {
           _ActivityHeroSurface(controller: controller, summary: summary),
           const SizedBox(height: 12),
           _HeartRateSurface(
+            controller: controller,
             summary: summary,
             samples: controller.heartRateSeries,
           ),
@@ -292,20 +293,33 @@ class _CompactStatRow extends StatelessWidget {
 }
 
 class _HeartRateSurface extends StatelessWidget {
-  const _HeartRateSurface({required this.summary, required this.samples});
+  const _HeartRateSurface({
+    required this.controller,
+    required this.summary,
+    required this.samples,
+  });
 
+  final DashboardController controller;
   final HealthSummary summary;
   final List<double> samples;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppTelemetryColors.of(context);
-    final hrAvg = summary.averageHeartRate != null
-        ? '${summary.averageHeartRate!.round()} bpm'
-        : '--';
+    final primaryBpm = summary.latestHeartRate ?? summary.averageHeartRate;
+    final hrHeadline = primaryBpm != null ? '${primaryBpm.round()} bpm' : '--';
     final hrRange = summary.minHeartRate != null && summary.maxHeartRate != null
         ? '${summary.minHeartRate!.round()}–${summary.maxHeartRate!.round()} bpm'
         : 'Sem faixa';
+    final isLive = controller.isLiveMonitoringEnabled;
+    final needsHrPermission =
+        controller.healthConnectAvailability ==
+            HealthConnectAvailability.available &&
+        !controller.hasHeartRatePermission;
+    final latestAt = summary.latestHeartRateAt;
+    final latestLabel = latestAt != null
+        ? 'Última • ${DateFormat('HH:mm').format(latestAt.toLocal())} • ${summary.heartRateSampleCount} amostra(s)'
+        : null;
 
     return TelemetrySurface(
       child: Column(
@@ -318,10 +332,81 @@ class _HeartRateSurface extends StatelessWidget {
               Expanded(
                 child: Text(
                   'Frequência Cardíaca',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                     color: tokens.textSecondary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Material(
+                color: isLive
+                    ? tokens.heartRate.withValues(alpha: 0.14)
+                    : tokens.surfaceSubtle,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  side: BorderSide(
+                    color: isLive
+                        ? tokens.heartRate.withValues(alpha: 0.4)
+                        : tokens.hairline,
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: controller.toggleLiveMonitoring,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: isLive
+                                ? tokens.heartRate
+                                : tokens.textSecondary.withValues(alpha: 0.5),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Ao vivo',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: isLive
+                                ? tokens.heartRate
+                                : tokens.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 6,
+            children: <Widget>[
+              Text(
+                hrHeadline,
+                style: AppTypography.tabular(
+                  TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.6,
+                    color: tokens.textPrimary,
                   ),
                 ),
               ),
@@ -347,20 +432,68 @@ class _HeartRateSurface extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            hrAvg,
-            style: AppTypography.tabular(
-              TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.6,
-                color: tokens.textPrimary,
+          if (latestLabel != null) ...<Widget>[
+            const SizedBox(height: 4),
+            Text(
+              latestLabel,
+              style: AppTypography.tabular(
+                TextStyle(fontSize: 12, color: tokens.textSecondary),
               ),
             ),
-          ),
+          ],
+          if (summary.averageHeartRate != null ||
+              summary.restingHeartRate != null) ...<Widget>[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              children: <Widget>[
+                if (summary.averageHeartRate != null)
+                  Text(
+                    'Média ${summary.averageHeartRate!.round()} bpm',
+                    style: AppTypography.tabular(
+                      TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ),
+                if (summary.restingHeartRate != null)
+                  Text(
+                    'Repouso ${summary.restingHeartRate!.round()} bpm',
+                    style: AppTypography.tabular(
+                      TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
           const SizedBox(height: 8),
           HeartRateSparkline(samples: samples, height: 68),
+          if (samples.isEmpty) ...<Widget>[
+            const SizedBox(height: 6),
+            if (needsHrPermission)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: controller.isLoading
+                      ? null
+                      : controller.requestHeartRatePermission,
+                  icon: const Icon(Icons.favorite_border_rounded, size: 16),
+                  label: const Text('Autorizar batimentos'),
+                ),
+              )
+            else
+              Text(
+                'Sem batimentos no período. Verifique no Samsung Health → Health Connect se "Frequência cardíaca" está ativa.',
+                style: TextStyle(fontSize: 12, color: tokens.textSecondary),
+              ),
+          ],
         ],
       ),
     );

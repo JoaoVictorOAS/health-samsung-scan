@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:health_samsung_scan/application/services/report_bundle_builder.dart';
 import 'package:health_samsung_scan/application/use_cases/collect_health_data_use_case.dart';
@@ -49,8 +51,13 @@ class DashboardController extends ChangeNotifier {
   bool _isLoading = false;
   bool _isSyncing = false;
   bool _isImporting = false;
+  bool _isRefreshingSilently = false;
+  bool _liveMonitoringDesired = false;
+  Duration _liveMonitoringInterval = const Duration(seconds: 30);
+  Timer? _liveMonitoringTimer;
   HealthConnectAvailability _healthConnectAvailability =
       HealthConnectAvailability.unavailable;
+  Set<HealthMetricType> _grantedHealthMetrics = const <HealthMetricType>{};
   bool _hasHealthPermissions = false;
   CloudAccount? _cloudAccount;
   SyncConfiguration _config = SyncConfiguration.defaults();
@@ -63,9 +70,13 @@ class DashboardController extends ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get isSyncing => _isSyncing;
   bool get isImporting => _isImporting;
+  bool get isLiveMonitoringEnabled => _liveMonitoringDesired;
   HealthConnectAvailability get healthConnectAvailability =>
       _healthConnectAvailability;
+  Set<HealthMetricType> get grantedHealthMetrics => _grantedHealthMetrics;
   bool get hasHealthPermissions => _hasHealthPermissions;
+  bool get hasHeartRatePermission =>
+      _grantedHealthMetrics.contains(HealthMetricType.heartRate);
   CloudAccount? get cloudAccount => _cloudAccount;
   bool get hasDriveWritePermission =>
       _cloudAccount?.hasDrivePermission ?? false;
@@ -82,12 +93,23 @@ class DashboardController extends ChangeNotifier {
     if (bundle == null || bundle.records.isEmpty) {
       return const <double>[];
     }
-    final hrRecords =
-        bundle.records
-            .where((r) => r.metricType == HealthMetricType.heartRate)
-            .toList()
-          ..sort((a, b) => a.startTime.compareTo(b.startTime));
-    return hrRecords.map((r) => r.value).toList();
+    final validHr = bundle.records
+        .where(
+          (r) =>
+              r.metricType == HealthMetricType.heartRate &&
+              r.value.isFinite &&
+              r.value > 0,
+        )
+        .toList();
+    if (validHr.isEmpty) {
+      return const <double>[];
+    }
+    final measured = validHr
+        .where((r) => r.metadata['heart_rate_kind'] != 'resting')
+        .toList();
+    final target = measured.isNotEmpty ? measured : validHr;
+    target.sort((a, b) => a.startTime.compareTo(b.startTime));
+    return target.map((r) => r.value).toList();
   }
 
   Future<void> initialize() async {
@@ -98,15 +120,7 @@ class DashboardController extends ChangeNotifier {
     try {
       _config = await _configStore.load();
       _history = await _historyStore.loadHistory();
-      _healthConnectAvailability = await _permissionGateway.checkAvailability();
-      if (_healthConnectAvailability == HealthConnectAvailability.available) {
-        _hasHealthPermissions = await _permissionGateway.hasReadPermissions(
-          _config.enabledMetrics,
-        );
-      } else {
-        _hasHealthPermissions = false;
-      }
-
+      await _refreshHealthPermissionState();
       await _tryRestoreCloudAccount();
 
       if (_hasHealthPermissions || importedRecordCount > 0) {
@@ -117,6 +131,19 @@ class DashboardController extends ChangeNotifier {
     } finally {
       _isLoading = false;
       notifyListeners();
+    }
+  }
+
+  Future<void> _refreshHealthPermissionState() async {
+    _healthConnectAvailability = await _permissionGateway.checkAvailability();
+    if (_healthConnectAvailability == HealthConnectAvailability.available) {
+      _grantedHealthMetrics = Set<HealthMetricType>.unmodifiable(
+        await _permissionGateway.getGrantedReadMetrics(_config.enabledMetrics),
+      );
+      _hasHealthPermissions = _grantedHealthMetrics.isNotEmpty;
+    } else {
+      _grantedHealthMetrics = const <HealthMetricType>{};
+      _hasHealthPermissions = false;
     }
   }
 
@@ -140,14 +167,36 @@ class DashboardController extends ChangeNotifier {
       if (granted) {
         await _permissionGateway.requestBackgroundAndHistoryPermissions();
       }
-      _hasHealthPermissions = await _permissionGateway.hasReadPermissions(
-        _config.enabledMetrics,
-      );
+      await _refreshHealthPermissionState();
       if (_hasHealthPermissions) {
         await _collectCurrentWindow();
         _statusMessage = 'Permissões do Health Connect concedidas.';
       } else {
         _errorMessage = 'Conceda acesso de leitura no Health Connect para ler os dados da pulseira.';
+      }
+    } on AppException catch (error) {
+      _errorMessage = error.message;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> requestHeartRatePermission() async {
+    _isLoading = true;
+    _clearFeedback();
+    notifyListeners();
+
+    try {
+      await _permissionGateway.requestReadPermissions(const <HealthMetricType>{
+        HealthMetricType.heartRate,
+      });
+      await _refreshHealthPermissionState();
+      if (hasHeartRatePermission) {
+        await _collectCurrentWindow();
+        _statusMessage = 'Permissão de batimentos cardíacos concedida.';
+      } else {
+        _errorMessage = 'Autorize "Frequência cardíaca" no Health Connect para monitorar os batimentos.';
       }
     } on AppException catch (error) {
       _errorMessage = error.message;
@@ -173,6 +222,7 @@ class DashboardController extends ChangeNotifier {
     notifyListeners();
 
     try {
+      await _refreshHealthPermissionState();
       await _collectCurrentWindow();
       final count = _latestBundle?.records.length ?? 0;
       _statusMessage = '$count registro(s) carregado(s) para o período.';
@@ -182,6 +232,58 @@ class DashboardController extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     }
+  }
+
+  Future<void> refreshOnAppResume() async {
+    if (_isLoading || _isSyncing || _isRefreshingSilently) {
+      return;
+    }
+    _isRefreshingSilently = true;
+    try {
+      await _refreshHealthPermissionState();
+      if (_hasHealthPermissions || importedRecordCount > 0) {
+        await _collectCurrentWindow();
+      }
+    } catch (_) {
+      // Silent refresh preserves current dashboard state and feedback banners.
+    } finally {
+      _isRefreshingSilently = false;
+      notifyListeners();
+    }
+  }
+
+  void toggleLiveMonitoring({Duration interval = const Duration(seconds: 30)}) {
+    _liveMonitoringInterval = interval;
+    _liveMonitoringDesired = !_liveMonitoringDesired;
+    if (_liveMonitoringDesired) {
+      _startLiveTimer();
+      unawaited(refreshOnAppResume());
+    } else {
+      _cancelLiveTimer();
+    }
+    notifyListeners();
+  }
+
+  void pauseLiveMonitoring() {
+    _cancelLiveTimer();
+  }
+
+  void resumeLiveMonitoring() {
+    if (_liveMonitoringDesired && _liveMonitoringTimer == null) {
+      _startLiveTimer();
+    }
+  }
+
+  void _startLiveTimer() {
+    _cancelLiveTimer();
+    _liveMonitoringTimer = Timer.periodic(_liveMonitoringInterval, (_) {
+      unawaited(refreshOnAppResume());
+    });
+  }
+
+  void _cancelLiveTimer() {
+    _liveMonitoringTimer?.cancel();
+    _liveMonitoringTimer = null;
   }
 
   Future<void> _collectCurrentWindow() async {
@@ -318,6 +420,7 @@ class DashboardController extends ChangeNotifier {
       _statusMessage = _config.autoSyncEnabled
           ? 'Automação salva (a cada ${_config.intervalHours}h para "${_config.driveFolderName}").'
           : 'Configurações salvas (sincronização automática desativada).';
+      await _refreshHealthPermissionState();
       await _collectCurrentWindow();
     } on AppException catch (error) {
       _errorMessage = error.message;
@@ -352,5 +455,11 @@ class DashboardController extends ChangeNotifier {
   void _clearFeedback() {
     _statusMessage = null;
     _errorMessage = null;
+  }
+
+  @override
+  void dispose() {
+    _cancelLiveTimer();
+    super.dispose();
   }
 }
