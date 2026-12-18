@@ -29,19 +29,13 @@ Aplicativo Flutter focado em Android para leitura de dados coletados pela pulsei
 
 ---
 
-## Configuração do Google Drive (sem chaves no Git)
+## Integração com Google Drive (sem `.env` e sem chaves no Git)
 
-Nenhuma chave OAuth, token ou `google-services.json` é armazenado no repositório.
+Nenhuma chave OAuth, token, `.env` ou `google-services.json` é armazenado no repositório ou configurado via `--dart-define`.
 
-1. No Google Cloud Console, habilite a **Google Drive API**.
-2. Crie um **OAuth Client ID (Android)** informando o package `com.joaovictoroas.health_samsung_scan` e o SHA-1 da sua chave de assinatura (debug/release).
-3. Opcionalmente, crie um **OAuth Client ID (Web application)** caso utilize troca de token em servidor e informe o identificador via `--dart-define` usando `.env.example` como referência:
-
-```bash
-flutter run \
-  --dart-define=GOOGLE_DRIVE_SERVER_CLIENT_ID=seu-client-id.apps.googleusercontent.com \
-  --dart-define=DEFAULT_DRIVE_FOLDER_NAME="Samsung Health Scans"
-```
+1. A conexão com a conta Google e a concessão de permissão para criar e salvar arquivos (`drive.file`) acontecem diretamente no app em **Automação → Conectar com Google** (via API nativa `AuthorizationClient` do Google Play Services, sem `serverClientId` e sem `.env`).
+2. A pasta destino no Google Drive é configurável na própria tela **Automação** (padrão `Samsung Health Scans`).
+3. Para builds próprios no Android, habilite a **Google Drive API** no Google Cloud Console e cadastre um **OAuth Client ID (Android)** informando o package `com.joaovictoroas.health_samsung_scan` e o SHA-1 da chave de assinatura — nenhuma credencial entra em `.env` ou no código-fonte.
 
 ---
 
@@ -49,7 +43,7 @@ flutter run \
 
 1. No app **Samsung Health**, abra **Configurações → Health Connect** e habilite as permissões de escrita/sincronização para passos, frequência cardíaca, sono, exercícios, SpO2, peso e calorias.
 2. No **Health Samsung Scan**, toque em **Autorizar Health Connect** na aba **Resumo** e aprove também a leitura de histórico e em segundo plano.
-3. Na aba **Automação**, conecte sua conta Google Drive, defina a pasta destino, formatos (`JSON` e/ou `CSV`) e ative o agendamento periódico.
+3. Na aba **Automação**, toque em **Conectar com Google**, conceda a permissão para salvar arquivos no Drive (`drive.file`), defina a pasta destino, formatos (`JSON` e/ou `CSV`) e ative o agendamento periódico.
 
 ---
 
