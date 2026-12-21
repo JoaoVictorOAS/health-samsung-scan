@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:health_samsung_scan/di/app_dependencies.dart';
+import 'package:health_samsung_scan/presentation/controllers/custom_charts_controller.dart';
 import 'package:health_samsung_scan/presentation/controllers/dashboard_controller.dart';
 import 'package:health_samsung_scan/presentation/pages/home_shell_page.dart';
 import 'package:health_samsung_scan/presentation/theme/app_theme.dart';
@@ -23,13 +24,18 @@ class HealthSamsungScanApp extends StatefulWidget {
 class _HealthSamsungScanAppState extends State<HealthSamsungScanApp>
     with WidgetsBindingObserver {
   late final DashboardController _controller;
+  late final CustomChartsController _chartsController;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _controller = widget.dependencies.createDashboardController();
+    _chartsController = widget.dependencies.createCustomChartsController(
+      _controller,
+    );
     unawaited(_controller.initialize());
+    unawaited(_chartsController.initialize());
   }
 
   @override
@@ -50,6 +56,7 @@ class _HealthSamsungScanAppState extends State<HealthSamsungScanApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _chartsController.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -62,7 +69,10 @@ class _HealthSamsungScanAppState extends State<HealthSamsungScanApp>
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       themeMode: widget.themeMode,
-      home: HomeShellPage(controller: _controller),
+      home: HomeShellPage(
+        controller: _controller,
+        chartsController: _chartsController,
+      ),
     );
   }
 }

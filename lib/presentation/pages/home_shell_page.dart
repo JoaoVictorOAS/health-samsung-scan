@@ -1,5 +1,7 @@
+import 'package:health_samsung_scan/presentation/controllers/custom_charts_controller.dart';
 import 'package:health_samsung_scan/presentation/controllers/dashboard_controller.dart';
 import 'package:health_samsung_scan/presentation/pages/automation_page.dart';
+import 'package:health_samsung_scan/presentation/pages/custom_charts_page.dart';
 import 'package:health_samsung_scan/presentation/pages/dashboard_page.dart';
 import 'package:health_samsung_scan/presentation/pages/history_page.dart';
 import 'package:health_samsung_scan/presentation/pages/import_export_page.dart';
@@ -7,9 +9,14 @@ import 'package:health_samsung_scan/presentation/theme/app_theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 class HomeShellPage extends StatefulWidget {
-  const HomeShellPage({super.key, required this.controller});
+  const HomeShellPage({
+    super.key,
+    required this.controller,
+    required this.chartsController,
+  });
 
   final DashboardController controller;
+  final CustomChartsController chartsController;
 
   @override
   State<HomeShellPage> createState() => _HomeShellPageState();
@@ -18,6 +25,7 @@ class HomeShellPage extends StatefulWidget {
 class _HomeShellPageState extends State<HomeShellPage> {
   static const List<String> _tabTitles = <String>[
     'Health Samsung Scan',
+    'Gráficos',
     'Exportação Local',
     'Automação Drive',
     'Histórico',
@@ -70,9 +78,10 @@ class _HomeShellPageState extends State<HomeShellPage> {
                   children: <Widget>[
                     DashboardPage(
                       controller: controller,
-                      onOpenAutomation: () => _selectTab(2),
-                      onOpenExport: () => _selectTab(1),
+                      onOpenExport: () => _selectTab(2),
+                      onOpenAutomation: () => _selectTab(3),
                     ),
+                    CustomChartsPage(controller: widget.chartsController),
                     ImportExportPage(controller: controller),
                     AutomationPage(controller: controller),
                     HistoryPage(controller: controller),
@@ -93,6 +102,11 @@ class _HomeShellPageState extends State<HomeShellPage> {
                   icon: Icon(Icons.monitor_heart_outlined),
                   selectedIcon: Icon(Icons.monitor_heart_rounded),
                   label: 'Resumo',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.auto_graph_outlined),
+                  selectedIcon: Icon(Icons.auto_graph_rounded),
+                  label: 'Gráficos',
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.folder_zip_outlined),
