@@ -23,3 +23,11 @@ class CloudAuthException extends AppException {
 class CloudUploadException extends AppException {
   const CloudUploadException(super.message, {super.cause});
 }
+
+class AiGenerationException extends AppException {
+  const AiGenerationException(super.message, {super.cause});
+}
+
+class ChartSpecValidationException extends AppException {
+  const ChartSpecValidationException(super.message, {super.cause});
+}
