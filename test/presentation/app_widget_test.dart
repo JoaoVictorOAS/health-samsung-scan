@@ -16,6 +16,7 @@ import 'package:health_samsung_scan/domain/entities/chart_spec.dart';
 import 'package:health_samsung_scan/domain/entities/cloud_account.dart';
 import 'package:health_samsung_scan/domain/entities/health_metric_type.dart';
 import 'package:health_samsung_scan/domain/entities/health_record.dart';
+import 'package:health_samsung_scan/domain/entities/onboarding_state.dart';
 import 'package:health_samsung_scan/domain/entities/sync_configuration.dart';
 import 'package:health_samsung_scan/domain/entities/sync_run_result.dart';
 import 'package:health_samsung_scan/domain/ports/ai_chart_settings_store.dart';
@@ -25,6 +26,7 @@ import 'package:health_samsung_scan/domain/ports/cloud_uploader.dart';
 import 'package:health_samsung_scan/domain/ports/custom_dashboard_store.dart';
 import 'package:health_samsung_scan/domain/ports/health_data_source.dart';
 import 'package:health_samsung_scan/domain/ports/health_permission_gateway.dart';
+import 'package:health_samsung_scan/domain/ports/onboarding_store.dart';
 import 'package:health_samsung_scan/domain/ports/report_serializer.dart';
 import 'package:health_samsung_scan/domain/ports/samsung_csv_metric_parser.dart';
 import 'package:health_samsung_scan/domain/ports/samsung_export_archive_reader.dart';
@@ -303,6 +305,18 @@ class _FakeAiChartSettingsStore implements AiChartSettingsStore {
   }
 }
 
+class _FakeOnboardingStore implements OnboardingStore {
+  OnboardingState _state = const OnboardingState.completedDefault();
+
+  @override
+  Future<OnboardingState> load() async => _state;
+
+  @override
+  Future<void> save(OnboardingState state) async {
+    _state = state;
+  }
+}
+
 AppDependencies _buildTestDependencies(
   _FakeScheduler scheduler, {
   CloudAuthenticator? cloudAuthenticator,
@@ -387,6 +401,7 @@ AppDependencies _buildTestDependencies(
     ],
     customDashboardStore: _FakeCustomDashboardStore(),
     aiChartSettingsStore: _FakeAiChartSettingsStore(),
+    onboardingStore: _FakeOnboardingStore(),
   );
 }
 

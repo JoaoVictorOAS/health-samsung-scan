@@ -25,6 +25,7 @@ Baixe o APK assinado mais recente em [**Releases**](https://github.com/JoaoVicto
 - **Sono, SpO2, Peso, Altura e IMC:** leitura via **Health Connect** com busca histórica de fallback (peso, altura e gordura corporal) e cálculo automático de **IMC**.
 - **Importação Samsung Health (ZIP/CSV/JSON):** lê arquivos de *"Baixar dados pessoais"*, incluindo **Estresse**, `weight`, `height`, `user_profile`, `body_composition` e arquivos contínuos `*.binning_data.json`.
 - **Gráficos customizáveis & IA (Gemini):** aba **Gráficos** com múltiplos painéis, especificações declarativas em JSON, renderizadores puros em Flutter (`bar`, `line`, `area`, `donut`, `pie`, `radial_gauge`, `kpi`), catálogo validado com 17 métricas de saúde e geração via linguagem natural pela API do Gemini (chave configurada localmente no aparelho, sem `.env` no Git).
+- **Onboarding interativo de primeira instalação:** guia passo a passo estilo storytelling em 5 etapas (boas-vindas, Health Connect, Google Drive, gráficos com IA e meta diária de passos) com ilustrações animadas e botão para rever o tour na barra superior.
 - **Automação no Google Drive (zero `.env`):** conexão direta com conta Google (`drive.file`), geração de **JSON normalizado** e **CSV consolidado** (protegido contra *formula injection*) e envio periódico via **WorkManager**.
 - **Visual Void:** temas claro e escuro, ícone adaptativo e monocromático (Android 13+ / One UI) alinhado à identidade visual da Void.
 
