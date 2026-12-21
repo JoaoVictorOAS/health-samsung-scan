@@ -13,10 +13,12 @@ class HomeShellPage extends StatefulWidget {
     super.key,
     required this.controller,
     required this.chartsController,
+    this.onOpenOnboarding,
   });
 
   final DashboardController controller;
   final CustomChartsController chartsController;
+  final VoidCallback? onOpenOnboarding;
 
   @override
   State<HomeShellPage> createState() => _HomeShellPageState();
@@ -46,7 +48,7 @@ class _HomeShellPageState extends State<HomeShellPage> {
             actions: <Widget>[
               if (controller.isLoading)
                 Padding(
-                  padding: const EdgeInsets.only(right: 16),
+                  padding: const EdgeInsets.only(right: 8),
                   child: SizedBox(
                     width: 18,
                     height: 18,
@@ -55,6 +57,13 @@ class _HomeShellPageState extends State<HomeShellPage> {
                       color: tokens.accent,
                     ),
                   ),
+                ),
+              if (widget.onOpenOnboarding != null)
+                IconButton(
+                  key: const Key('reopen_onboarding_button'),
+                  tooltip: 'Tour inicial',
+                  icon: const Icon(Icons.auto_stories_outlined),
+                  onPressed: widget.onOpenOnboarding,
                 ),
             ],
           ),

@@ -8,6 +8,7 @@ import 'package:health_samsung_scan/application/services/health_summary_calculat
 import 'package:health_samsung_scan/application/services/report_bundle_builder.dart';
 import 'package:health_samsung_scan/application/services/samsung_csv_table_reader.dart';
 import 'package:health_samsung_scan/application/use_cases/collect_health_data_use_case.dart';
+import 'package:health_samsung_scan/application/use_cases/complete_onboarding_use_case.dart';
 import 'package:health_samsung_scan/application/use_cases/configure_auto_sync_use_case.dart';
 import 'package:health_samsung_scan/application/use_cases/generate_chart_with_ai_use_case.dart';
 import 'package:health_samsung_scan/application/use_cases/import_samsung_export_use_case.dart';
@@ -22,6 +23,7 @@ import 'package:health_samsung_scan/domain/ports/custom_dashboard_store.dart';
 import 'package:health_samsung_scan/domain/ports/health_data_source.dart';
 import 'package:health_samsung_scan/domain/ports/health_permission_gateway.dart';
 import 'package:health_samsung_scan/domain/ports/imported_health_record_store.dart';
+import 'package:health_samsung_scan/domain/ports/onboarding_store.dart';
 import 'package:health_samsung_scan/domain/ports/report_serializer.dart';
 import 'package:health_samsung_scan/domain/ports/samsung_csv_metric_parser.dart';
 import 'package:health_samsung_scan/domain/ports/samsung_export_archive_reader.dart';
@@ -50,6 +52,7 @@ import 'package:health_samsung_scan/infrastructure/storage/shared_prefs_cloud_ac
 import 'package:health_samsung_scan/infrastructure/storage/shared_prefs_config_store.dart';
 import 'package:health_samsung_scan/infrastructure/storage/shared_prefs_custom_dashboard_store.dart';
 import 'package:health_samsung_scan/infrastructure/storage/shared_prefs_history_store.dart';
+import 'package:health_samsung_scan/infrastructure/storage/shared_prefs_onboarding_store.dart';
 import 'package:health_samsung_scan/presentation/controllers/custom_charts_controller.dart';
 import 'package:health_samsung_scan/presentation/controllers/dashboard_controller.dart';
 
@@ -78,6 +81,8 @@ class AppDependencies {
     ChartSpecJsonCodec? chartSpecJsonCodec,
     ManageCustomDashboardsUseCase? manageCustomDashboardsUseCase,
     GenerateChartWithAiUseCase? generateChartWithAiUseCase,
+    OnboardingStore? onboardingStore,
+    CompleteOnboardingUseCase? completeOnboardingUseCase,
   }) : customDashboardStore =
            customDashboardStore ?? SharedPrefsCustomDashboardStore(),
        aiChartSettingsStore =
@@ -115,6 +120,21 @@ class AppDependencies {
                        chartMetricRegistry ?? const HealthChartMetricRegistry(),
                  ),
              registry: chartMetricRegistry ?? const HealthChartMetricRegistry(),
+           ),
+       onboardingStore = onboardingStore ?? SharedPrefsOnboardingStore(),
+       completeOnboardingUseCase =
+           completeOnboardingUseCase ??
+           CompleteOnboardingUseCase(
+             onboardingStore: onboardingStore ?? SharedPrefsOnboardingStore(),
+             dashboardsUseCase:
+                 manageCustomDashboardsUseCase ??
+                 ManageCustomDashboardsUseCase(
+                   store:
+                       customDashboardStore ??
+                       SharedPrefsCustomDashboardStore(),
+                   registry:
+                       chartMetricRegistry ?? const HealthChartMetricRegistry(),
+                 ),
            );
 
   factory AppDependencies.createProduction() {
@@ -139,6 +159,7 @@ class AppDependencies {
     );
     final customDashboardStore = SharedPrefsCustomDashboardStore();
     const aiChartSettingsStore = SharedPrefsAiChartSettingsStore();
+    final onboardingStore = SharedPrefsOnboardingStore();
     final chartSpecGenerator = GeminiChartSpecGenerator(
       registry: chartMetricRegistry,
       codec: chartSpecJsonCodec,
@@ -202,6 +223,11 @@ class AppDependencies {
       registry: chartMetricRegistry,
     );
 
+    final completeOnboardingUseCase = CompleteOnboardingUseCase(
+      onboardingStore: onboardingStore,
+      dashboardsUseCase: manageCustomDashboardsUseCase,
+    );
+
     return AppDependencies(
       permissionGateway: permissionGateway,
       configStore: configStore,
@@ -224,6 +250,8 @@ class AppDependencies {
       chartSpecJsonCodec: chartSpecJsonCodec,
       manageCustomDashboardsUseCase: manageCustomDashboardsUseCase,
       generateChartWithAiUseCase: generateChartWithAiUseCase,
+      onboardingStore: onboardingStore,
+      completeOnboardingUseCase: completeOnboardingUseCase,
     );
   }
 
@@ -248,6 +276,8 @@ class AppDependencies {
   final ChartSpecJsonCodec chartSpecJsonCodec;
   final ManageCustomDashboardsUseCase manageCustomDashboardsUseCase;
   final GenerateChartWithAiUseCase generateChartWithAiUseCase;
+  final OnboardingStore onboardingStore;
+  final CompleteOnboardingUseCase completeOnboardingUseCase;
 
   DashboardController createDashboardController() {
     return DashboardController(
