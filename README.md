@@ -24,6 +24,7 @@ Baixe o APK assinado mais recente em [**Releases**](https://github.com/JoaoVicto
 - **Frequência cardíaca:** última leitura, média, mínima/máxima, repouso, gráfico sparkline com preservação de picos e monitoramento **Ao vivo** em primeiro plano.
 - **Sono, SpO2, Peso, Altura e IMC:** leitura via **Health Connect** com busca histórica de fallback (peso, altura e gordura corporal) e cálculo automático de **IMC**.
 - **Importação Samsung Health (ZIP/CSV/JSON):** lê arquivos de *"Baixar dados pessoais"*, incluindo **Estresse**, `weight`, `height`, `user_profile`, `body_composition` e arquivos contínuos `*.binning_data.json`.
+- **Gráficos customizáveis & IA (Gemini):** aba **Gráficos** com múltiplos painéis, especificações declarativas em JSON, renderizadores puros em Flutter (`bar`, `line`, `area`, `donut`, `pie`, `radial_gauge`, `kpi`), catálogo validado com 17 métricas de saúde e geração via linguagem natural pela API do Gemini (chave configurada localmente no aparelho, sem `.env` no Git).
 - **Automação no Google Drive (zero `.env`):** conexão direta com conta Google (`drive.file`), geração de **JSON normalizado** e **CSV consolidado** (protegido contra *formula injection*) e envio periódico via **WorkManager**.
 - **Visual Void:** temas claro e escuro, ícone adaptativo e monocromático (Android 13+ / One UI) alinhado à identidade visual da Void.
 
@@ -46,12 +47,23 @@ Baixe o APK assinado mais recente em [**Releases**](https://github.com/JoaoVicto
 
 ---
 
+## Gráficos customizáveis e geração via Gemini (JSON)
+
+Inspirada na arquitetura de dashboards dinâmicos orientados a JSON do projeto `projeto-final-arandue`, a aba **Gráficos** separa especificação declarativa, resolução determinística dos dados e renderização:
+
+- **Catálogo seguro (`HealthChartMetricRegistry`):** 17 métricas validadas (`steps`, `heart_rate`, `hr_zones`, `sleep_stage`, `sleep_stages`, `stress`, `stress_zones`, `oxygen_saturation`, `calories`, `exercise`, `exercise_types`, `distance`, `weight`, `bmi`, `body_fat`, `blood_pressure`, `weekday_activity`).
+- **Editor duplo (Visual + JSON):** alterne entre formulário interativo com preview ao vivo e edição direta do JSON declarativo validado pelo `ChartSpecJsonCodec`.
+- **Geração por IA (Gemini):** descreva o gráfico ou painel em português (ex.: *"Crie um gráfico de área dos meus batimentos dos últimos 14 dias"*). A chamada usa `responseMimeType: "application/json"`, `responseSchema` estrito e fallback entre modelos (`gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash-lite`), sempre com a chave do usuário salva apenas localmente em `SharedPreferences` e enviada via cabeçalho `x-goog-api-key`.
+- **Zero plugins nativos extras:** todos os gráficos são desenhados com `CustomPainter` puro em Flutter, com paleta harmonizada ao tema claro/escuro Void/One UI e inspeção interativa por toque/arraste.
+
+---
+
 ## Arquitetura (Clean Architecture + SOLID)
 
-- `lib/domain/`: entidades imutáveis (`HealthRecord`, `HealthSummary`, `HealthReportBundle`, `SyncConfiguration`, `SyncRunResult`), exceções tipadas e portas segregadas (`HealthDataSource`, `HealthPermissionGateway`, `SamsungCsvMetricParser`, `ReportSerializer`, `CloudAuthenticator`, `CloudUploader`, `BackgroundSyncScheduler`, `SyncConfigStore`, `SyncHistoryStore`, `ImportedHealthRecordStore`).
-- `lib/application/`: casos de uso (`CollectHealthDataUseCase`, `ImportSamsungExportUseCase`, `SyncHealthToCloudUseCase`, `ConfigureAutoSyncUseCase`) e serviços puros (`SamsungCsvTableReader`, `HealthRecordDeduplicator`, `HealthSummaryCalculator`, `ReportBundleBuilder`).
-- `lib/infrastructure/`: adaptadores concretos para **Health Connect** (`health`), leitura/parse de exportações **Samsung Health** (`archive` + parsers extensíveis por fluxo + `binning_data.json` de FC e estresse), serializadores **JSON** e **CSV** (RFC 4180 com proteção contra formula injection), **Google Sign-In / Google Drive API v3** (`google_sign_in`, `googleapis`), **SharedPreferences** e **WorkManager** (`workmanager`).
-- `lib/presentation/` & `lib/di/`: `DashboardController`, páginas Material 3 (`Resumo`, `Exportação`, `Automação`, `Histórico`) e composição em `AppDependencies`.
+- `lib/domain/`: entidades imutáveis (`HealthRecord`, `HealthSummary`, `HealthReportBundle`, `SyncConfiguration`, `SyncRunResult`, `ChartWidgetSpec`, `CustomDashboardTab`, `ResolvedChartData`, `AiChartSettings`), exceções tipadas e portas segregadas (`HealthDataSource`, `HealthPermissionGateway`, `SamsungCsvMetricParser`, `ReportSerializer`, `CloudAuthenticator`, `CloudUploader`, `BackgroundSyncScheduler`, `SyncConfigStore`, `SyncHistoryStore`, `ImportedHealthRecordStore`, `CustomDashboardStore`, `AiChartSettingsStore`, `ChartSpecGenerator`).
+- `lib/application/`: casos de uso (`CollectHealthDataUseCase`, `ImportSamsungExportUseCase`, `SyncHealthToCloudUseCase`, `ConfigureAutoSyncUseCase`, `ManageCustomDashboardsUseCase`, `GenerateChartWithAiUseCase`) e serviços puros (`SamsungCsvTableReader`, `HealthRecordDeduplicator`, `HealthSummaryCalculator`, `ReportBundleBuilder`, `HealthChartMetricRegistry`, `ChartSpecJsonCodec`, `ChartDataResolver`).
+- `lib/infrastructure/`: adaptadores concretos para **Health Connect** (`health`), leitura/parse de exportações **Samsung Health** (`archive` + parsers extensíveis por fluxo + `binning_data.json` de FC e estresse), **Gemini REST** (`http`), serializadores **JSON** e **CSV** (RFC 4180 com proteção contra formula injection), **Google Sign-In / Google Drive API v3** (`google_sign_in`, `googleapis`), **SharedPreferences** e **WorkManager** (`workmanager`).
+- `lib/presentation/` & `lib/di/`: `DashboardController`, `CustomChartsController`, páginas Material 3 (`Resumo`, `Gráficos`, `Exportação`, `Automação`, `Histórico`), renderizadores polimórficos (`AutoChartRenderer`) e composição em `AppDependencies`.
 
 ---
 

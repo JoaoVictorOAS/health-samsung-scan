@@ -12,14 +12,17 @@ import 'package:health_samsung_scan/application/use_cases/configure_auto_sync_us
 import 'package:health_samsung_scan/application/use_cases/import_samsung_export_use_case.dart';
 import 'package:health_samsung_scan/application/use_cases/sync_health_to_cloud_use_case.dart';
 import 'package:health_samsung_scan/di/app_dependencies.dart';
+import 'package:health_samsung_scan/domain/entities/chart_spec.dart';
 import 'package:health_samsung_scan/domain/entities/cloud_account.dart';
 import 'package:health_samsung_scan/domain/entities/health_metric_type.dart';
 import 'package:health_samsung_scan/domain/entities/health_record.dart';
 import 'package:health_samsung_scan/domain/entities/sync_configuration.dart';
 import 'package:health_samsung_scan/domain/entities/sync_run_result.dart';
+import 'package:health_samsung_scan/domain/ports/ai_chart_settings_store.dart';
 import 'package:health_samsung_scan/domain/ports/background_sync_scheduler.dart';
 import 'package:health_samsung_scan/domain/ports/cloud_authenticator.dart';
 import 'package:health_samsung_scan/domain/ports/cloud_uploader.dart';
+import 'package:health_samsung_scan/domain/ports/custom_dashboard_store.dart';
 import 'package:health_samsung_scan/domain/ports/health_data_source.dart';
 import 'package:health_samsung_scan/domain/ports/health_permission_gateway.dart';
 import 'package:health_samsung_scan/domain/ports/report_serializer.dart';
@@ -270,6 +273,36 @@ class _FakeScheduler implements BackgroundSyncScheduler {
   }
 }
 
+class _FakeCustomDashboardStore implements CustomDashboardStore {
+  List<CustomDashboardTab> _tabs = <CustomDashboardTab>[];
+
+  @override
+  Future<List<CustomDashboardTab>> loadDashboards() async =>
+      List<CustomDashboardTab>.from(_tabs);
+
+  @override
+  Future<void> saveDashboards(List<CustomDashboardTab> dashboards) async {
+    _tabs = List<CustomDashboardTab>.from(dashboards);
+  }
+}
+
+class _FakeAiChartSettingsStore implements AiChartSettingsStore {
+  AiChartSettings _settings = const AiChartSettings();
+
+  @override
+  Future<void> clearApiKey() async {
+    _settings = _settings.copyWith(apiKey: '');
+  }
+
+  @override
+  Future<AiChartSettings> load() async => _settings;
+
+  @override
+  Future<void> save(AiChartSettings settings) async {
+    _settings = settings;
+  }
+}
+
 AppDependencies _buildTestDependencies(
   _FakeScheduler scheduler, {
   CloudAuthenticator? cloudAuthenticator,
@@ -352,6 +385,8 @@ AppDependencies _buildTestDependencies(
         bytes: Uint8List.fromList(utf8.encode(sampleStressCsv)),
       ),
     ],
+    customDashboardStore: _FakeCustomDashboardStore(),
+    aiChartSettingsStore: _FakeAiChartSettingsStore(),
   );
 }
 
