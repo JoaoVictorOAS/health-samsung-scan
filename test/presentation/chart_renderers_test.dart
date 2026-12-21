@@ -343,6 +343,8 @@ void main() {
       expect(find.text('Máx'), findsOneWidget);
       expect(find.textContaining('Repouso'), findsOneWidget);
 
+      await tester.ensureVisible(find.textContaining('Repouso'));
+      await tester.pumpAndSettle();
       await tester.tap(find.textContaining('Repouso'));
       await tester.pumpAndSettle();
     },
